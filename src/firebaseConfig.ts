@@ -1,13 +1,12 @@
-// STEP 2 of the README: paste your Firebase web app config here.
-// Firebase console → Project settings → Your apps → Web app → "SDK setup and configuration" → Config.
-// These values are not secret (security comes from firestore.rules), but don't post them publicly anyway.
+// Firebase web app config for the questdrop-5ff07 project.
+// These values are not secret (security comes from firestore.rules), but keep the repo private anyway.
 export const firebaseConfig = {
-  apiKey: 'PASTE_API_KEY',
-  authDomain: 'PASTE_PROJECT_ID.firebaseapp.com',
-  projectId: 'PASTE_PROJECT_ID',
-  storageBucket: 'PASTE_PROJECT_ID.firebasestorage.app',
-  messagingSenderId: 'PASTE_SENDER_ID',
-  appId: 'PASTE_APP_ID',
+  apiKey: 'AIzaSyAokGVKMfJDtVamUuVk_Vi_dzRtX8ooMwQ',
+  authDomain: 'questdrop-5ff07.firebaseapp.com',
+  projectId: 'questdrop-5ff07',
+  storageBucket: 'questdrop-5ff07.firebasestorage.app',
+  messagingSenderId: '722385508922',
+  appId: '1:722385508922:web:44345805f91ae98b71f303',
 };
 
 export const isConfigured = !firebaseConfig.apiKey.startsWith('PASTE');

@@ -1,0 +1,60 @@
+rules_version = '2';
+
+// Quest Drop security rules.
+// - A group's data (members, quests, rewards) is readable ONLY by its members.
+// - You become a member only by knowing the 6-character invite code (the group's document id)
+//   and writing your own member document. Groups can't be listed or searched.
+// - People the owner removed are on the group's banned list and can't rejoin.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function group(code) { return get(/databases/$(database)/documents/groups/$(code)).data; }
+    function isMember(code) { return signedIn() && exists(/databases/$(database)/documents/groups/$(code)/members/$(me())); }
+
+    // Private profile: only you.
+    match /users/{uid} {
+      allow read, write: if signedIn() && me() == uid;
+    }
+
+    match /groups/{code} {
+      // Looking up one code is allowed (that's how joining works); listing all groups is not.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && code.size() == 6
+        && request.resource.data.owner == me()
+        && request.resource.data.banned == [];
+      // Only the owner can rename or change the banned list; owner can't be changed.
+      allow update: if isMember(code)
+        && resource.data.owner == me()
+        && request.resource.data.owner == resource.data.owner;
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if isMember(code);
+        allow create: if signedIn() && me() == uid
+          && !(uid in group(code).get('banned', []))
+          && request.resource.data.id == uid;
+        allow update: if signedIn() && me() == uid && request.resource.data.id == uid;
+        allow delete: if signedIn() && (me() == uid || group(code).owner == me());
+      }
+
+      match /quests/{id} {
+        allow read: if isMember(code);
+        allow create: if isMember(code) && request.resource.data.by == me() && request.resource.data.id == id;
+        allow update: if isMember(code)
+          && request.resource.data.by == resource.data.by;
+        allow delete: if isMember(code) && resource.data.by == me();
+      }
+
+      match /rewards/{id} {
+        allow read: if isMember(code);
+        allow create: if isMember(code) && request.resource.data.by == me() && request.resource.data.id == id;
+        allow update: if isMember(code) && request.resource.data.by == resource.data.by;
+        allow delete: if isMember(code) && resource.data.by == me();
+      }
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "expo": {
+    "name": "Quest Drop",
+    "slug": "questdrop",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#151829",
+    "android": {
+      "package": "com.questdrop.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#262b47",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "POST_NOTIFICATIONS"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.questdrop.app"
+    },
+    "plugins": [
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Quest Drop uses your location to show how far away quests are."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Quest Drop uses the camera so you can snap proof that a quest is done.",
+          "photosPermission": "Choose a photo for proof or your profile."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#f49ac1"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "backgroundColor": "#151829"
+        }
+      ],
+      "expo-font"
+    ],
+    "owner": "gillz",
+    "extra": {
+      "eas": {
+        "projectId": "f1e2c602-69f7-448f-a4ab-8d65b42b6e87"
+      }
+    }
+  }
+}

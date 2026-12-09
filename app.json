@@ -20,7 +20,8 @@
         "CAMERA",
         "POST_NOTIFICATIONS"
       ],
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1
     },
     "ios": {
       "supportsTablet": false,

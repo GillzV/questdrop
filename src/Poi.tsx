@@ -43,12 +43,12 @@ export function SearchSheet({ visible, bounds, onClose, onPick }: {
     if (!text.trim()) return;
     setBusy(true); setErr('');
     try {
-      // If the map is zoomed far out, search around the middle of the view instead of the whole country.
-      let [w, s_, e, n] = bounds;
-      if (e - w > 1) { const cx = (w + e) / 2, cy = (s_ + n) / 2; [w, s_, e, n] = [cx - 0.3, cy - 0.3, cx + 0.3, cy + 0.3]; }
-      const r = await searchPlaces(text.trim(), [w, s_, e, n]);
-      setRes(r.sort((a, b) => (miles(st.myLoc, { latitude: a.lat, longitude: a.lng }) || 0) - (miles(st.myLoc, { latitude: b.lat, longitude: b.lng }) || 0)));
-      if (!r.length) setErr('Nothing found in this area. Move the map or zoom out a little and try again.');
+      // Search a radius around you (or the map center), nearest first - not just the visible box.
+      const [w, s_, e, n] = bounds;
+      const center: [number, number] = st.myLoc ? [st.myLoc.longitude, st.myLoc.latitude] : [(w + e) / 2, (s_ + n) / 2];
+      const r = await searchPlaces(text.trim(), center, 20);
+      setRes(r);
+      if (!r.length) setErr('No "' + text.trim() + '" found within 20 miles. Try another name, or move the map.');
     } catch { setErr('Search didn’t work — check your internet.'); }
     setBusy(false);
   };

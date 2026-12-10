@@ -166,13 +166,23 @@ export async function deleteMyHistory(gid: string, uid: string, opts: { from?: n
   return n;
 }
 
-/** Searches stores and places near the map view (free OpenStreetMap Nominatim search). */
-export async function searchPlaces(q: string, bounds: [number, number, number, number]) {
-  const [w, s, e, n] = bounds;
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15&q=${encodeURIComponent(q)}&viewbox=${w},${n},${e},${s}&bounded=1`;
-  const r = await fetch(url, { headers: { 'User-Agent': 'QuestDrop/1.1 (Android app; personal use)', 'Accept-Language': 'en' } });
+/** Searches stores/places within `radiusMi` of a center point (free OpenStreetMap Nominatim), nearest first. */
+export async function searchPlaces(q: string, center: [number, number], radiusMi = 20) {
+  const [clng, clat] = center;
+  const dLat = radiusMi / 69;
+  const dLng = radiusMi / (69 * Math.max(0.2, Math.cos((clat * Math.PI) / 180)));
+  const w = clng - dLng, e = clng + dLng, n = clat + dLat, s = clat - dLat;
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=30&q=${encodeURIComponent(q)}&viewbox=${w},${n},${e},${s}&bounded=1`;
+  const r = await fetch(url, { headers: { 'User-Agent': 'QuestDrop/1.2 (Android app; personal use)', 'Accept-Language': 'en' } });
   const j = (await r.json()) as { lat: string; lon: string; name: string; display_name: string; category: string; type: string }[];
-  return j.map((x) => ({ name: x.name || x.display_name.split(',')[0], address: x.display_name.split(',').slice(1, 3).join(',').trim(), lat: Number(x.lat), lng: Number(x.lon), cls: x.category, subclass: x.type }));
+  const mi = (lat: number, lng: number) => {
+    const R = 3958.8, tr = Math.PI / 180;
+    const a = Math.sin(((lat - clat) * tr) / 2) ** 2 + Math.cos(clat * tr) * Math.cos(lat * tr) * Math.sin(((lng - clng) * tr) / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  };
+  return j.map((x) => ({ name: x.name || x.display_name.split(',')[0], address: x.display_name.split(',').slice(1, 3).join(',').trim(), lat: Number(x.lat), lng: Number(x.lon), cls: x.category, subclass: x.type, _mi: mi(Number(x.lat), Number(x.lon)) }))
+    .filter((x) => x._mi <= radiusMi + 1)
+    .sort((a, b) => a._mi - b._mi);
 }
 
 /* ---------- media (photos/videos) stored in Firestore chunks: free, no paid Storage needed ---------- */

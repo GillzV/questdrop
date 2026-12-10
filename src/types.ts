@@ -2,20 +2,38 @@ export type LatLng = { latitude: number; longitude: number };
 
 export type Room = { id: string; name: string; x: number; y: number; w: number; h: number };
 
+/** Old single-house format (kept so older data can be migrated into Places). */
 export type House = { latitude: number; longitude: number; border: LatLng[] | null; rooms: Room[] };
+
+export type PlaceKind = 'home' | 'work' | 'gym' | 'school' | 'other';
+export type Place = {
+  id: string;
+  name: string;
+  kind: PlaceKind;
+  latitude: number;
+  longitude: number;
+  border: LatLng[] | null;
+  rooms: Room[];
+  members: string[]; // who lives / belongs here
+  createdBy: string;
+  created: number;
+};
 
 export type Member = {
   id: string;
   name: string;
   color: string;
-  photo: string; // small base64 data URI or ''
-  house: House | null;
+  photo: string;
+  house: House | null; // legacy
   pushToken: string | null;
   joined: number;
+  invite?: string | null; // invite code used to join (checked by security rules)
 };
 
 export type QuestStatus = 'open' | 'submitted' | 'done';
-export type Where = 'map' | 'house' | 'none';
+export type Where = 'map' | 'house' | 'none'; // 'house' = a Place
+
+export type Proof = { by: string; img: string; video: string | null; note: string; at: number };
 
 export type Quest = {
   id: string;
@@ -25,28 +43,81 @@ export type Quest = {
   where: Where;
   latitude: number | null;
   longitude: number | null;
-  houseOf: string | null;
+  houseOf: string | null; // place id when where === 'house'
   roomId: string | null;
   by: string;
-  for: string; // member id or 'any'
+  for: string;
   status: QuestStatus;
-  proof: { by: string; img: string; note: string; at: number } | null;
+  proof: Proof | null;
   denied: { by: string; note: string; at: number } | null;
   reviewer: string | null;
+  doneAt?: number | null;
   created: number;
 };
 
+export type RewardStatus = 'open' | 'claimed' | 'delivered';
 export type Reward = {
   id: string;
   text: string;
   quests: string[];
-  by: string;
+  by: string; // who gives the reward
   for: string;
-  claimed: boolean;
+  claimed: boolean; // kept for older data
   claimedBy: string | null;
+  status?: RewardStatus;
+  claimedAt?: number | null;
+  delivery?: { img: string; video: string | null; note: string; at: number } | null;
   created: number;
 };
 
 export type GroupMeta = { code: string; name: string; owner: string; banned: string[]; created: number };
 
-export type Profile = { name: string; color: string; photo: string; groups: { code: string; name: string }[]; last: string | null };
+export type Invite = { code: string; groupId: string; groupName: string; createdBy: string; expiresAt: number };
+
+export type Profile = {
+  name: string;
+  color: string;
+  photo: string;
+  groups: { code: string; name: string }[]; // code = group id
+  last: string | null;
+  customExercises?: string[];
+  unit?: 'lb' | 'kg';
+  calorieGoal?: number;
+  shareLocation?: boolean;
+};
+
+export type ChecklistItem = { id: string; text: string; done: boolean; by: string };
+export type Checklist = { id: string; title: string; items: ChecklistItem[]; private: boolean; createdBy: string; created: number };
+
+export type WorkoutSet = { exercise: string; weight: number; reps: number };
+export type Workout = { id: string; by: string; at: number; unit: 'lb' | 'kg'; sets: WorkoutSet[]; note: string };
+
+export type FoodEntry = {
+  id: string;
+  day: string; // YYYY-MM-DD local
+  meal: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+  name: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  servings: number;
+  barcode: string | null;
+  at: number;
+};
+export type SavedFood = Omit<FoodEntry, 'day' | 'meal' | 'servings' | 'at'>;
+
+export type TrackPoint = { lat: number; lng: number; t: number; mph: number };
+export type Trip = {
+  id: string;
+  by: string;
+  startAt: number;
+  endAt: number;
+  miles: number;
+  maxMph: number;
+  avgMph: number;
+  points: TrackPoint[];
+  marks: { mph: number; t: number }[]; // first time hitting 25/45/65/80/100
+};
+export type Visit = { id: string; by: string; latitude: number; longitude: number; placeId: string | null; arrivedAt: number; leftAt: number | null };
+export type Live = { id: string; latitude: number; longitude: number; mph: number; at: number; battery: number | null; driving: boolean };

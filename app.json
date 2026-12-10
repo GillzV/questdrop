@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quest Drop",
     "slug": "questdrop",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +17,11 @@
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
         "CAMERA",
+        "RECORD_AUDIO",
         "POST_NOTIFICATIONS"
       ],
       "predictiveBackGestureEnabled": false,
@@ -32,14 +36,18 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Quest Drop uses your location to show how far away quests are."
+          "locationAlwaysAndWhenInUsePermission": "Quest Drop shares your location, drives and places with your group, even when the app is closed.",
+          "locationWhenInUsePermission": "Quest Drop uses your location to show how far away quests are.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Quest Drop uses the camera so you can snap proof that a quest is done.",
-          "photosPermission": "Choose a photo for proof or your profile."
+          "cameraPermission": "Quest Drop uses the camera for quest proof photos and videos.",
+          "photosPermission": "Choose a photo or video for proof or your profile.",
+          "microphonePermission": "Record sound with proof videos."
         }
       ],
       [
@@ -56,7 +64,14 @@
           "backgroundColor": "#151829"
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan food barcodes."
+        }
+      ],
+      "expo-video"
     ],
     "owner": "gillz",
     "extra": {

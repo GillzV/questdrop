@@ -5,15 +5,15 @@ import Svg, { G, Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import { Btn, Chip, Sheet, s } from './ui';
 import { C, F } from './theme';
 import { IC, Icon } from './Icon';
-import { questIcon, useStore } from './store';
+import { questIcon, questPlaceId, useStore } from './store';
 import { RoomDialog } from './Dialogs';
 import { rid } from './api';
-import type { House, Quest, Room } from './types';
+import type { Place, Quest, Room } from './types';
 
 const VW = 1000, VH = 700;
 
 /** Turns the map border (lat/lng) into floor-plan coordinates so the plan matches the real lot shape. */
-function outline(h: House | null | undefined): [number, number][] {
+function outline(h: Place | null | undefined): [number, number][] {
   const def: [number, number][] = [[150, 110], [850, 110], [850, 400], [620, 400], [620, 610], [150, 610]];
   if (!h?.border || h.border.length < 3) return def;
   const k = Math.cos((h.latitude * Math.PI) / 180);
@@ -24,15 +24,15 @@ function outline(h: House | null | undefined): [number, number][] {
   return pts.map(([x, y]) => [500 + (x - x0 - bw / 2) * sc, 350 + (y - y0 - bh / 2) * sc]);
 }
 
-export function HouseScreen({ ownerId, onClose, onOpenQuest, onNewTask }: {
-  ownerId: string; onClose: () => void; onOpenQuest: (q: Quest) => void; onNewTask: (roomId: string | null) => void;
+export function PlaceScreen({ placeId, onClose, onOpenQuest, onNewTask }: {
+  placeId: string; onClose: () => void; onOpenQuest: (q: Quest) => void; onNewTask: (roomId: string | null) => void;
 }) {
   const st = useStore();
   const ins = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const owner = st.members[ownerId];
-  const house = owner?.house || null;
-  const mine = ownerId === st.uid;
+  const place = st.places[placeId] || null;
+  const house = place;
+  const mine = !!place && (place.members.includes(st.uid || '') || place.createdBy === st.uid);
   const [tilt, setTilt] = useState(true);
   const [edit, setEdit] = useState(false);
   const [draw, setDraw] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -44,9 +44,9 @@ export function HouseScreen({ ownerId, onClose, onOpenQuest, onNewTask }: {
   const poly = useMemo(() => outline(house), [house]);
   const pts = poly.map((p) => p.join(',')).join(' ');
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
-  const tasks = Object.values(st.quests).filter((q) => q.where === 'house' && q.houseOf === ownerId && q.status !== 'done');
+  const tasks = Object.values(st.quests).filter((q) => q.where === 'house' && questPlaceId(q, st.places) === placeId && q.status !== 'done');
 
-  const saveRooms = (next: Room[]) => { if (house) st.saveMe({ house: { ...house, rooms: next } }); };
+  const saveRooms = (next: Room[]) => { if (place) st.savePlace({ ...place, rooms: next }); };
 
   // Drawing rooms in edit mode (flat view only).
   const drawRef = useRef(draw); drawRef.current = draw;
@@ -110,7 +110,7 @@ export function HouseScreen({ ownerId, onClose, onOpenQuest, onNewTask }: {
   return (
     <View style={[hs.wrap, { paddingTop: ins.top + 10 }]}>
       <View style={hs.bar}>
-        <Text style={hs.h}>{(mine ? 'My house' : (owner?.name || 'Their') + '’s house').toUpperCase()}</Text>
+        <Text style={hs.h} numberOfLines={1}>{(place?.name || 'Place').toUpperCase()}</Text>
         <Pressable onPress={onClose} style={hs.x} accessibilityLabel="Close house"><Icon name="close" /></Pressable>
       </View>
       <View style={[s.row, { paddingHorizontal: 12, marginBottom: 6 }]}>
@@ -119,7 +119,7 @@ export function HouseScreen({ ownerId, onClose, onOpenQuest, onNewTask }: {
         {house ? <Btn small kind="pink" title="+ Task" onPress={() => onNewTask(null)} /> : null}
       </View>
       {!house ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}><Text style={s.mut}>No house set yet.</Text></View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}><Text style={s.mut}>This place was deleted.</Text></View>
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <View
@@ -149,7 +149,7 @@ export function HouseScreen({ ownerId, onClose, onOpenQuest, onNewTask }: {
         onSave={(r) => { saveRooms([...rooms.filter((x) => x.id !== r.id), r]); setRoomEdit(null); }}
         onDelete={(id) => { saveRooms(rooms.filter((x) => x.id !== id)); setRoomEdit(null); }} />
 
-      <Sheet visible={!!roomView} onClose={() => setRoomView(null)} eyebrow={mine ? 'Your house' : (owner?.name || '') + '’s house'} title={roomView?.name || ''}>
+      <Sheet visible={!!roomView} onClose={() => setRoomView(null)} eyebrow={place?.name || 'Place'} title={roomView?.name || ''}>
         {roomTasks.length ? roomTasks.map((q) => (
           <Pressable key={q.id} style={hs.item} onPress={() => { setRoomView(null); onOpenQuest(q); }}>
             <Icon name={questIcon(q)} color={C.pink} />

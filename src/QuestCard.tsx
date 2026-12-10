@@ -1,22 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { videoUri } from './photo';
 import { Avatar, Btn, Field, Label, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
-import { fmtMi, miles, useStore } from './store';
+import { fmtMi, miles, questPlaceId, useStore } from './store';
 import type { Quest } from './types';
 
 export function whereText(q: Quest, st: ReturnType<typeof useStore>) {
   if (q.where === 'map') {
-    const d = miles(st.myLoc || st.members[st.uid || '']?.house, q.latitude != null ? { latitude: q.latitude, longitude: q.longitude! } : null);
+    const home = Object.values(st.places).find((p) => p.members.includes(st.uid || ''));
+    const d = miles(st.myLoc || home || null, q.latitude != null ? { latitude: q.latitude, longitude: q.longitude! } : null);
     return d != null ? fmtMi(d) + ' away' : 'On the map';
   }
   if (q.where === 'house') {
-    const h = st.members[q.houseOf || '']?.house;
-    const r = h?.rooms?.find((x) => x.id === q.roomId);
-    return (r ? r.name + ' · ' : '') + (q.houseOf === st.uid ? 'your house' : st.name(q.houseOf) + '’s house');
+    const p = st.places[questPlaceId(q, st.places) || ''];
+    const r = p?.rooms?.find((x) => x.id === q.roomId);
+    return (r ? r.name + ' · ' : '') + (p?.name || 'a place');
   }
   return 'Anywhere';
+}
+
+function Player({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (p) => { p.loop = false; });
+  return <VideoView player={player} style={{ width: '100%', height: 240, backgroundColor: '#000', marginBottom: 8 }} nativeControls contentFit="contain" />;
+}
+
+/** Loads a proof video from the group (cached on the phone after the first time). */
+export function VideoProof({ id }: { id: string }) {
+  const st = useStore();
+  const [uri, setUri] = useState<string | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  if (uri) return <Player uri={uri} />;
+  return (
+    <View style={{ height: 120, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', marginBottom: 8 }}>
+      {state === 'loading' ? <ActivityIndicator color={C.pink} /> : (
+        <Btn title={state === 'error' ? 'Couldn’t load — retry' : '▶ Play video'} kind="pink" onPress={async () => {
+          setState('loading');
+          const u = st.code ? await videoUri(st.code, id).catch(() => null) : null;
+          if (u) setUri(u); else setState('error');
+        }} />
+      )}
+    </View>
+  );
 }
 
 export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inHouse }: {
@@ -49,6 +76,7 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
         {q.status !== 'open' && q.proof ? (
           <View style={cs.proof}>
             {img ? <Image source={{ uri: img }} style={{ width: '100%', height: 220, marginBottom: 8 }} resizeMode="cover" /> : null}
+            {q.proof.video ? <VideoProof id={q.proof.video} /> : null}
             <Text style={s.body}><Text style={{ fontFamily: F.bodyB }}>{st.name(q.proof.by)}</Text> submitted{q.proof.note ? ': ' + q.proof.note : ''}</Text>
           </View>
         ) : null}
@@ -77,10 +105,10 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
           ) : null}
           {q.status === 'submitted' && q.proof?.by === st.uid ? <Text style={[s.body, { color: C.warn, padding: 10 }]}>Waiting for review</Text> : null}
           {q.where === 'map' ? <Btn title="Show on map" style={cs.a} onPress={() => onShowMap(q)} /> : null}
-          {q.where === 'house' && !inHouse ? <Btn title="Open house" style={cs.a} onPress={() => onOpenHouse(q)} /> : null}
-          {q.by === st.uid ? <Btn kind="bad" title={sure ? 'Tap again' : 'Delete'} style={cs.a} onPress={() => {
+          {q.where === 'house' && !inHouse ? <Btn title="Open place" style={cs.a} onPress={() => onOpenHouse({ ...q, houseOf: questPlaceId(q, st.places) })} /> : null}
+          {q.by === st.uid || st.meta?.owner === st.uid ? <Btn kind="bad" title={sure ? 'Tap again' : 'Delete'} style={cs.a} onPress={() => {
             if (!sure) { setSure(true); return; }
-            st.deleteQuest(q.id); onClose();
+            st.deleteQuests([q.id]); onClose();
           }} /> : null}
         </View>
       </ScrollView>

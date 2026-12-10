@@ -61,13 +61,27 @@ Without this step everything still works — you just won't get notifications.
 
 ## Using the app
 
-- **First launch:** make your player card → **Create a group** (you get a 6-character code) or **Join** with someone's code.
-- **Invite:** tap the group name at the top → **Share invite**. Owners can remove members; removed people can't rejoin with the code.
-- **New quest (pink +):** pick a preset (1 hour cardio, 30 min workout, coffee, dry cleaning…) or write your own, choose who it's for, and where: a **map pin**, a room in a **house**, or **anywhere**. Add an optional reward.
-- **Complete:** open a quest → **Complete quest** → snap a photo and/or write a note → anyone else in the group approves or denies (with a reason).
-- **Rewards tab:** link a reward to one or more quests; when all are approved it can be **claimed**.
-- **House tab:** set your house on the map and tap the corners of your lot. That shape becomes your floor plan. **Edit rooms** → drag to draw rooms → add tasks per room. Toggle 3D/flat.
-- **Review tab:** quests waiting on your approval (badge shows how many).
+- **First launch:** make your player card → **Create a group** or **Join** with an invite code.
+- **Invite:** tap the group name → **Make an invite code**. Each code works for **5 minutes** only, so nobody can guess their way in. Owners can remove members; removed people can't rejoin.
+- **All tab** (shows **!** when there are new quests): every quest. **Hide completed**, **Select** to mass-delete, **Clean up** to delete completed quests older than a week / month / 3 months.
+- **Mine tab:** quests waiting for your approval (badge), quests for you, quests you posted.
+- **Quests:** presets (1 hour cardio, 30 min workout, coffee…) or your own. Put them on a **map pin**, in a room of a **place**, or **anywhere**. Proof can be a **photo or a short video** (up to ~15 s).
+- **Places tab:** add homes, work, the gym, school… Tap it on the map, trace the border, draw rooms, drop chores inside. Anyone in the group can **join** a place.
+- **Rewards tab:** link a reward to one or more quests. Only the person who completed them can **claim** it. The giver then taps **Mark as given** (optional photo/video proof). Given rewards can be deleted or cleared.
+- **More tab:** Checklists (shared or private), Gym tracker, Food tracker, Drives & speed, Location history, Leaderboards.
+
+### Location sharing (Life360-style)
+Turn it on in your profile (tap your picture). Android will ask for location **"Allow all the time"** — pick that. A small ongoing notification shows while it runs. It shares your live location (with battery %), places you stay at 5+ minutes, and drives (auto-detected above 12 mph) with speed timelines and top-speed / miles leaderboards. Each person turns it on for themselves.
+
+### Notifications
+New quests, submitted quests, approvals/denials, completed quests, unlocked/claimed/given rewards. Push needs step 4 above (google-services.json + FCM key).
+
+### Updating the security rules
+Whenever `firestore.rules` changes, run from this folder:
+```bash
+git pull
+firebase deploy --only firestore:rules
+```
 
 ## Developing
 

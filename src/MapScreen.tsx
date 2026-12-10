@@ -7,15 +7,21 @@ import { Avatar, Btn, Toast, s } from './ui';
 import { C, F } from './theme';
 import { MAP_STYLE } from './mapStyle';
 import { IC, Icon } from './Icon';
-import { fmtMi, miles, questIcon, useStore } from './store';
-import { Panel, TABS, Tab } from './Panels';
+import { fmtMi, miles, myHomePlace, questIcon, rewardCompleters, rewardStatus, useStore } from './store';
+import { HubScreen, Panel, TABS, Tab } from './Panels';
 import { QuestCard } from './QuestCard';
-import { HouseScreen } from './HouseScreen';
-import { GroupDialog, NewQuestDialog, ProfileDialog, ProofDialog, QuestPreset, RewardDialog, StartDialog } from './Dialogs';
-import type { LatLng, Member, Quest } from './types';
+import { PlaceScreen } from './PlaceScreen';
+import { GroupDialog, NewQuestDialog, PLACE_KINDS, PlaceDialog, ProfileDialog, ProofSheet, QuestPreset, RewardDialog, StartDialog } from './Dialogs';
+import { ListsScreen } from './ListsScreen';
+import { GymScreen } from './GymScreen';
+import { FoodScreen } from './FoodScreen';
+import { DrivesScreen } from './DrivesScreen';
+import { HistoryScreen } from './HistoryScreen';
+import { BoardsScreen } from './BoardsScreen';
+import { rid } from './api';
+import type { LatLng, Live, Member, Place, PlaceKind, Quest, Reward } from './types';
 
-type Mode = null | 'place' | 'house' | 'border';
-
+type Mode = null | 'quest' | 'placeSet' | 'border';
 const ll = (p: LatLng): [number, number] => [p.longitude, p.latitude];
 
 // Marker views are centered on the coordinate, so each pin puts its tip in the middle of its box.
@@ -36,16 +42,33 @@ function QuestPin({ q, dist, onPress }: { q: Quest; dist: string; onPress: () =>
   );
 }
 
-function HousePin({ m, onPress }: { m: Member; onPress: () => void }) {
+function PlacePin({ p, onPress }: { p: Place; onPress: () => void }) {
+  const icon = PLACE_KINDS.find((k) => k[0] === p.kind)?.[2] || 'pin';
   return (
-    <Marker lngLat={ll(m.house!)} anchor="center" onPress={onPress}>
-      <View style={{ alignItems: 'center', width: 110, height: 96 }}>
+    <Marker lngLat={ll(p)} anchor="center" onPress={onPress}>
+      <View style={{ alignItems: 'center', width: 120, height: 96 }}>
         <View style={{ height: 22 }} />
         <Svg width={52} height={52} viewBox="-26 -26 52 52">
-          <Rect x={-17} y={-17} width={34} height={34} rx={6} fill="#262b47" stroke={m.color || C.pink} strokeWidth={3} transform="rotate(45)" />
-          <G transform="translate(-10 -10) scale(.84)"><Path d={IC.house} stroke="#fff" strokeWidth={2.4} fill="none" strokeLinejoin="round" /></G>
+          <Rect x={-17} y={-17} width={34} height={34} rx={6} fill="#262b47" stroke={C.pink} strokeWidth={3} transform="rotate(45)" />
+          <G transform="translate(-10 -10) scale(.84)"><Path d={IC[icon]} stroke="#fff" strokeWidth={2.4} fill="none" strokeLinejoin="round" strokeLinecap="round" /></G>
         </Svg>
-        <Text style={ms.dist} numberOfLines={1}>{m.name.toUpperCase()}</Text>
+        <Text style={ms.dist} numberOfLines={1}>{p.name.toUpperCase()}</Text>
+      </View>
+    </Marker>
+  );
+}
+
+function LivePin({ m, l, onPress }: { m: Member; l: Live; onPress: () => void }) {
+  const mins = Math.round((Date.now() - l.at) / 60000);
+  return (
+    <Marker lngLat={[l.longitude, l.latitude]} anchor="center" onPress={onPress}>
+      <View style={{ alignItems: 'center', width: 100, height: 100, justifyContent: 'center' }}>
+        <View style={{ borderRadius: 26, borderWidth: 3, borderColor: m.color || C.pink, padding: 1, backgroundColor: '#fff' }}>
+          <Avatar color={m.color} photo={m.photo} name={m.name} size={40} />
+        </View>
+        <Text style={ms.liveT} numberOfLines={1}>
+          {l.driving ? `🚗 ${l.mph} mph` : mins < 2 ? 'now' : mins < 60 ? `${mins}m ago` : `${Math.round(mins / 60)}h ago`}{l.battery != null ? ` · ${l.battery}%` : ''}
+        </Text>
       </View>
     </Marker>
   );
@@ -60,57 +83,67 @@ export function MapScreen() {
   const [card, setCard] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [pending, setPending] = useState<{ q: Quest; reward: string } | null>(null);
-  const [housePt, setHousePt] = useState<LatLng | null>(null);
+  const [newPlace, setNewPlace] = useState<{ name: string; kind: PlaceKind; joinIt: boolean; pt: LatLng | null } | null>(null);
   const [draft, setDraft] = useState<LatLng[]>([]);
-  const [houseOf, setHouseOf] = useState<string | null>(null);
-  const [dlg, setDlg] = useState<null | 'profile' | 'start' | 'group' | 'newq' | 'reward'>(null);
+  const [placeOpen, setPlaceOpen] = useState<string | null>(null);
+  const [hub, setHub] = useState<HubScreen | null>(null);
+  const [dlg, setDlg] = useState<null | 'profile' | 'start' | 'group' | 'newq' | 'reward' | 'place'>(null);
   const [preset, setPreset] = useState<QuestPreset>({});
   const [proofQ, setProofQ] = useState<Quest | null>(null);
+  const [deliverR, setDeliverR] = useState<Reward | null>(null);
   const centered = useRef(false);
   const me = st.members[st.uid || ''];
-  const origin = st.myLoc || me?.house || null;
+  const home = myHomePlace(st.places, st.uid);
+  const origin = st.myLoc || home;
 
-  // First time we know where you are, fly there.
   useEffect(() => {
     if (centered.current) return;
-    const t = me?.house || st.myLoc;
+    const t = home || st.myLoc;
     if (t) { centered.current = true; fly(t, 14.5); }
-  }, [st.myLoc, me?.house]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st.myLoc, home]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fly = (p: LatLng, zoom = 15.5) => cam.current?.flyTo({ center: ll(p), zoom, duration: 600 });
+  const closeAll = () => { setTab(null); setCard(null); setPlaceOpen(null); setHub(null); };
 
-  const closeAll = () => { setTab(null); setCard(null); setHouseOf(null); };
   const onMapPress = (lngLat: [number, number]) => {
-    if (Date.now() - markerTap.current < 400) return; // a marker tap, not the map
+    if (Date.now() - markerTap.current < 400) return;
     const c: LatLng = { latitude: lngLat[1], longitude: lngLat[0] };
-    if (mode === 'place' && pending) {
+    if (mode === 'quest' && pending) {
       const q = { ...pending.q, latitude: c.latitude, longitude: c.longitude };
       st.addQuest(q, pending.reward); setPending(null); setMode(null); setCard(q.id); st.showToast('Quest dropped'); return;
     }
-    if (mode === 'house') { setHousePt(c); setDraft([]); setMode('border'); return; }
+    if (mode === 'placeSet' && newPlace) { setNewPlace({ ...newPlace, pt: c }); setDraft([]); setMode('border'); return; }
     if (mode === 'border') { setDraft((d) => [...d, c]); return; }
     if (card) setCard(null);
   };
-  const saveHouse = (border: LatLng[] | null) => {
-    if (!housePt) return;
-    st.saveMe({ house: { latitude: housePt.latitude, longitude: housePt.longitude, border, rooms: me?.house?.rooms || [] } });
-    setMode(null); setDraft([]); st.showToast('House saved — open it to add rooms');
+  const savePlace = (border: LatLng[] | null) => {
+    if (!newPlace?.pt) return;
+    const p: Place = {
+      id: rid(), name: newPlace.name, kind: newPlace.kind, latitude: newPlace.pt.latitude, longitude: newPlace.pt.longitude,
+      border, rooms: [], members: newPlace.joinIt ? [st.uid!] : [], createdBy: st.uid!, created: Date.now(),
+    };
+    st.savePlace(p); setMode(null); setDraft([]); setNewPlace(null);
+    st.showToast(`${p.name} saved — open it to draw rooms`);
   };
-  const startSetHouse = () => { closeAll(); setMode('house'); };
   const openQuest = (q: Quest) => {
     setCard(q.id);
-    if (q.where === 'map' && q.latitude != null && !houseOf) { setTab(null); fly({ latitude: q.latitude, longitude: q.longitude! }); }
+    if (q.where === 'map' && q.latitude != null && !placeOpen) { setTab(null); fly({ latitude: q.latitude, longitude: q.longitude! }); }
   };
-  const newQuest = (p: QuestPreset = {}) => { setPreset(houseOf ? { where: 'house', houseOf, ...p } : p); setDlg('newq'); };
+  const newQuest = (p: QuestPreset = {}) => { setPreset(placeOpen ? { where: 'house', houseOf: placeOpen, ...p } : p); setDlg('newq'); };
 
-  const reviewCount = Object.values(st.quests).filter((q) => q.status === 'submitted' && q.proof && q.proof.by !== st.uid).length;
-  const mapQuests = Object.values(st.quests).filter((q) => q.where === 'map' && q.status !== 'done' && q.latitude != null);
+  const Q = Object.values(st.quests);
+  const newCount = Q.filter((q) => q.created > st.seenAt && q.by !== st.uid).length;
+  const reviewCount = Q.filter((q) => q.status === 'submitted' && q.proof && q.proof.by !== st.uid).length;
+  const rewardCount = Object.values(st.rewards).filter((r) =>
+    (rewardStatus(r) === 'open' && rewardCompleters(r, st.quests).includes(st.uid || '')) || (rewardStatus(r) === 'claimed' && r.by === st.uid)).length;
+  const badge = (k: Tab) => (k === 'all' && newCount ? '!' : k === 'mine' && reviewCount ? String(reviewCount) : k === 'rewards' && rewardCount ? String(rewardCount) : '');
+  const mapQuests = Q.filter((q) => q.where === 'map' && q.status !== 'done' && q.latitude != null);
   const n = Object.keys(st.members).length;
   const ring = (pts: LatLng[]) => { const r = pts.map(ll); return [...r, r[0]]; };
   const borders: GeoJSON.FeatureCollection = {
     type: 'FeatureCollection',
-    features: Object.values(st.members).filter((m) => m.house?.border && m.house.border.length > 2)
-      .map((m) => ({ type: 'Feature', properties: { id: m.id }, geometry: { type: 'Polygon', coordinates: [ring(m.house!.border!)] } })),
+    features: Object.values(st.places).filter((p) => p.border && p.border.length > 2)
+      .map((p) => ({ type: 'Feature', properties: { id: p.id }, geometry: { type: 'Polygon', coordinates: [ring(p.border!)] } })),
   };
   const draftGeo: GeoJSON.FeatureCollection = {
     type: 'FeatureCollection',
@@ -120,17 +153,12 @@ export function MapScreen() {
         : draft.length === 2 ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: draft.map(ll) } }] : []),
     ],
   };
+  const liveOthers = Object.values(st.live).filter((l) => l.id !== st.uid && st.members[l.id] && Date.now() - l.at < 1000 * 60 * 60 * 24);
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Map
-        style={StyleSheet.absoluteFill}
-        mapStyle={MAP_STYLE}
-        logo={false}
-        compass={false}
-        attributionPosition={{ bottom: ins.bottom + 78, left: 8 }}
-        onPress={(e) => onMapPress(e.nativeEvent.lngLat)}
-      >
+      <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} logo={false} compass={false}
+        attributionPosition={{ bottom: ins.bottom + 78, left: 8 }} onPress={(e) => onMapPress(e.nativeEvent.lngLat)}>
         <Camera ref={cam} initialViewState={{ center: [-98.35, 39.5], zoom: 3 }} />
         <NativeUserLocation />
         <GeoJSONSource id="borders" data={borders}>
@@ -142,25 +170,27 @@ export function MapScreen() {
           <Layer type="line" id="draft-line" filter={['!=', ['geometry-type'], 'Point']} paint={{ 'line-color': C.pinkd, 'line-width': 4 }} />
           <Layer type="circle" id="draft-pts" filter={['==', ['geometry-type'], 'Point']} paint={{ 'circle-radius': 7, 'circle-color': '#ffffff', 'circle-stroke-color': C.pinkd, 'circle-stroke-width': 3 }} />
         </GeoJSONSource>
-        {Object.values(st.members).filter((m) => m.house).map((m) => (
-          <HousePin key={'h' + m.id} m={m} onPress={() => { markerTap.current = Date.now(); if (!mode) { setCard(null); setHouseOf(m.id); } }} />
+        {Object.values(st.places).map((p) => (
+          <PlacePin key={'p' + p.id} p={p} onPress={() => { markerTap.current = Date.now(); if (!mode) { setCard(null); setPlaceOpen(p.id); } }} />
         ))}
         {mapQuests.map((q) => (
           <QuestPin key={q.id} q={q} dist={fmtMi(miles(origin, { latitude: q.latitude!, longitude: q.longitude! }))}
             onPress={() => { markerTap.current = Date.now(); if (!mode) setCard(q.id); }} />
         ))}
-        {mode === 'border' && housePt ? (
-          <Marker lngLat={ll(housePt)} anchor="center"><View style={ms.homeDot}><Icon name="house" size={16} /></View></Marker>
+        {liveOthers.map((l) => (
+          <LivePin key={'l' + l.id} m={st.members[l.id]} l={l} onPress={() => { markerTap.current = Date.now(); if (!mode) setHub('history'); }} />
+        ))}
+        {mode === 'border' && newPlace?.pt ? (
+          <Marker lngLat={ll(newPlace.pt)} anchor="center"><View style={ms.homeDot}><Icon name="house" size={16} /></View></Marker>
         ) : null}
       </Map>
 
-      {/* top bar */}
       <View style={[ms.top, { paddingTop: ins.top + 10 }]}>
-        <Pressable style={ms.gpill} onPress={() => setDlg('group')} accessibilityLabel="Group and invite code">
+        <Pressable style={ms.gpill} onPress={() => setDlg('group')} accessibilityLabel="Group and invites">
           <View style={ms.sq}><Text style={ms.sqT}>{(st.meta?.name || 'Q')[0].toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}>
             <Text style={ms.gName} numberOfLines={1}>{(st.meta?.name || 'Group').toUpperCase()}</Text>
-            <Text style={s.mut} numberOfLines={1}>{n} member{n === 1 ? '' : 's'} · code {st.code} · tap to invite</Text>
+            <Text style={s.mut} numberOfLines={1}>{n} member{n === 1 ? '' : 's'} · tap to invite{st.tracking ? ' · 📍 sharing' : ''}</Text>
           </View>
         </Pressable>
         <Pressable onPress={() => setDlg('profile')} accessibilityLabel="Your profile">
@@ -168,59 +198,67 @@ export function MapScreen() {
         </Pressable>
       </View>
 
-      {/* mode banner */}
       {mode ? (
         <View style={[ms.banner, { top: ins.top + 82 }]}>
           <Text style={[s.body, { fontFamily: F.bodyB, marginBottom: 10 }]}>
-            {mode === 'place' ? `Tap the map to drop “${pending?.q.title}”.`
-              : mode === 'house' ? 'Tap your house on the map.'
-                : `Now tap the corners of your property border (${draft.length} so far). This shapes your house plan.`}
+            {mode === 'quest' ? `Tap the map to drop “${pending?.q.title}”.`
+              : mode === 'placeSet' ? `Tap where “${newPlace?.name}” is on the map.`
+                : `Now tap the corners of its border (${draft.length} so far). The shape becomes its floor plan.`}
           </Text>
           <View style={s.row}>
             {mode === 'border' ? (
               <>
                 <Btn small title="Undo" onPress={() => setDraft((d) => d.slice(0, -1))} />
-                <Btn small title="Skip" onPress={() => saveHouse(null)} />
-                <Btn small kind="pink" title="Save house" onPress={() => { if (draft.length && draft.length < 3) { st.showToast('Tap at least 3 corners, or Skip'); return; } saveHouse(draft.length ? draft : null); }} />
+                <Btn small title="No border" onPress={() => savePlace(null)} />
+                <Btn small kind="pink" title="Save place" onPress={() => { if (draft.length && draft.length < 3) { st.showToast('Tap at least 3 corners, or No border'); return; } savePlace(draft.length ? draft : null); }} />
               </>
-            ) : <Btn small title="Cancel" onPress={() => { setMode(null); setPending(null); }} />}
+            ) : <Btn small title="Cancel" onPress={() => { setMode(null); setPending(null); setNewPlace(null); }} />}
           </View>
         </View>
       ) : null}
 
-      {/* floating buttons */}
       <View style={[ms.fabs, { bottom: tab ? '54%' : ins.bottom + 86 }]}>
         <Pressable style={ms.fab} onPress={() => st.myLoc ? fly(st.myLoc) : st.showToast('Turn on location to see where you are')} accessibilityLabel="My location"><Icon name="locate" size={24} /></Pressable>
-        <Pressable style={ms.fab} onPress={() => me?.house ? fly(me.house, 17) : startSetHouse()} accessibilityLabel="My house"><Icon name="house" size={24} /></Pressable>
+        <Pressable style={ms.fab} onPress={() => { if (home) fly(home, 17); else { closeAll(); setDlg('place'); } }} accessibilityLabel="My home"><Icon name="house" size={24} /></Pressable>
         <Pressable style={[ms.fab, ms.fabBig]} onPress={() => newQuest()} accessibilityLabel="New quest"><Icon name="plus" size={30} color={C.deep} stroke={3} /></Pressable>
       </View>
 
-      {/* bottom sheet + nav */}
       <View style={[ms.sheet, { height: tab ? '52%' : ins.bottom + 70 }]}>
         {tab ? (
           <View style={{ flex: 1 }}>
-            <Panel tab={tab} onOpen={openQuest} onNew={() => newQuest()} onNewReward={() => setDlg('reward')} onSetHouse={startSetHouse} onOpenHouse={(id) => { setTab(null); setHouseOf(id); }} />
+            <Panel tab={tab} onOpen={openQuest} onNew={() => newQuest()} onNewReward={() => setDlg('reward')} onDeliver={setDeliverR}
+              onAddPlace={() => setDlg('place')} onOpenPlace={(id) => { setTab(null); setPlaceOpen(id); }}
+              onShowPlace={(p) => { setTab(null); fly(p, 17); }} onScreen={(h) => { setTab(null); setHub(h); }} />
           </View>
         ) : null}
         <View style={[ms.nav, { paddingBottom: ins.bottom }]}>
-          {TABS.map(([k, icon, label]) => (
-            <Pressable key={k} style={ms.tab} onPress={() => { setCard(null); setTab(tab === k ? null : k); }}>
-              <Icon name={icon} size={24} color={tab === k ? C.pink : C.mut} />
-              <Text style={[ms.tabT, tab === k && { color: C.pink }]}>{label.toUpperCase()}</Text>
-              {k === 'review' && reviewCount ? <Text style={ms.badge}>{reviewCount}</Text> : null}
-            </Pressable>
-          ))}
+          {TABS.map(([k, icon, label]) => {
+            const b = badge(k);
+            return (
+              <Pressable key={k} style={ms.tab} onPress={() => { setCard(null); setTab(tab === k ? null : k); }}>
+                <Icon name={icon} size={24} color={tab === k ? C.pink : C.mut} />
+                <Text style={[ms.tabT, tab === k && { color: C.pink }]}>{label.toUpperCase()}</Text>
+                {b ? <Text style={ms.badge}>{b}</Text> : null}
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
-      {houseOf ? (
-        <HouseScreen ownerId={houseOf} onClose={() => setHouseOf(null)} onOpenQuest={(q) => setCard(q.id)}
-          onNewTask={(roomId) => { setPreset({ where: 'house', houseOf, roomId }); setDlg('newq'); }} />
+      {placeOpen ? (
+        <PlaceScreen placeId={placeOpen} onClose={() => setPlaceOpen(null)} onOpenQuest={(q) => setCard(q.id)}
+          onNewTask={(roomId) => { setPreset({ where: 'house', houseOf: placeOpen, roomId }); setDlg('newq'); }} />
       ) : null}
+      {hub === 'lists' ? <ListsScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'gym' ? <GymScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'food' ? <FoodScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'drives' ? <DrivesScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'history' ? <HistoryScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'boards' ? <BoardsScreen onBack={() => setHub(null)} /> : null}
 
-      <QuestCard id={card} inHouse={!!houseOf} onClose={() => setCard(null)} onComplete={(q) => setProofQ(q)}
-        onShowMap={(q) => { setHouseOf(null); setTab(null); fly({ latitude: q.latitude!, longitude: q.longitude! }); }}
-        onOpenHouse={(q) => { setTab(null); setHouseOf(q.houseOf); }} />
+      <QuestCard id={card} inHouse={!!placeOpen} onClose={() => setCard(null)} onComplete={(q) => setProofQ(q)}
+        onShowMap={(q) => { setPlaceOpen(null); setHub(null); setTab(null); fly({ latitude: q.latitude!, longitude: q.longitude! }); }}
+        onOpenHouse={(q) => { setTab(null); setPlaceOpen(q.houseOf); }} />
 
       <Toast />
 
@@ -228,13 +266,23 @@ export function MapScreen() {
       <StartDialog visible={dlg === 'start'} onClose={() => setDlg(null)} />
       <GroupDialog visible={dlg === 'group'} onClose={() => setDlg(null)} onStart={() => setDlg('start')} />
       <RewardDialog visible={dlg === 'reward'} onClose={() => setDlg(null)} />
+      <PlaceDialog visible={dlg === 'place'} onClose={() => setDlg(null)} onNext={(name, kind, joinIt) => {
+        setDlg(null); closeAll(); setNewPlace({ name, kind, joinIt, pt: null }); setMode('placeSet');
+      }} />
       <NewQuestDialog visible={dlg === 'newq'} preset={preset} onClose={() => setDlg(null)}
         onPlace={(q, reward) => {
           setDlg(null);
-          if (q.where === 'map') { setPending({ q, reward }); setHouseOf(null); setTab(null); setCard(null); setMode('place'); }
+          if (q.where === 'map') { setPending({ q, reward }); closeAll(); setMode('quest'); }
           else { st.addQuest(q, reward); setCard(q.id); st.showToast('Quest created'); }
         }} />
-      <ProofDialog quest={proofQ} onClose={() => setProofQ(null)} />
+      <ProofSheet visible={!!proofQ} eyebrow="Submit quest" title={proofQ?.title || ''} submitLabel="Submit for review"
+        lead={`Add a photo or short video as proof, or just submit. ${proofQ && proofQ.by !== st.uid ? st.name(proofQ.by) : 'Someone else in the group'} will approve or deny it.`}
+        onSubmit={async (img, video, note) => { await st.submitProof(proofQ!, img, video, note); st.showToast('Submitted — waiting for review'); }}
+        onClose={() => setProofQ(null)} />
+      <ProofSheet visible={!!deliverR} eyebrow="Give reward" title={deliverR?.text || ''} submitLabel="Mark as given"
+        lead={`Optional: add a photo or video showing you gave it to ${st.name(deliverR?.claimedBy)}.`}
+        onSubmit={async (img, video, note) => { await st.deliverReward(deliverR!, img, video, note); st.showToast('Reward marked as given 🎁'); }}
+        onClose={() => setDeliverR(null)} />
     </View>
   );
 }
@@ -255,5 +303,6 @@ const ms = StyleSheet.create({
   tabT: { fontFamily: F.condB, fontSize: 14, color: C.mut },
   badge: { position: 'absolute', top: 8, left: '56%', backgroundColor: C.pink, color: C.deep, fontFamily: F.condB, fontSize: 12, minWidth: 20, textAlign: 'center', borderRadius: 10, overflow: 'hidden', paddingHorizontal: 5 },
   dist: { fontFamily: F.cond, fontSize: 17, color: C.deep, textShadowColor: '#fff', textShadowRadius: 4, textShadowOffset: { width: 0, height: 0 } },
+  liveT: { fontFamily: F.condB, fontSize: 13, color: '#fff', backgroundColor: C.nav, paddingHorizontal: 6, marginTop: 3 },
   homeDot: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.nav, borderWidth: 3, borderColor: C.pink, alignItems: 'center', justifyContent: 'center' },
 });

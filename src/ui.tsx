@@ -120,3 +120,64 @@ export const s = StyleSheet.create({
   body: { color: C.ink, fontFamily: F.body, fontSize: 16 },
   mut: { color: C.mut, fontFamily: F.body, fontSize: 14 },
 });
+
+/** Full-screen page with a title bar and back button. */
+export function Screen({ title, onBack, right, children, scroll = true }: {
+  title: string; onBack: () => void; right?: React.ReactNode; children: React.ReactNode; scroll?: boolean;
+}) {
+  const ins = useSafeAreaInsets();
+  return (
+    <View style={[s2.screen, { paddingTop: ins.top + 8 }]}>
+      <View style={s2.screenBar}>
+        <Pressable onPress={onBack} style={s2.back} accessibilityLabel="Back"><Text style={s2.backT}>‹</Text></Pressable>
+        <Text style={s2.screenTitle} numberOfLines={1}>{title.toUpperCase()}</Text>
+        {right}
+      </View>
+      {scroll ? (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, paddingBottom: ins.bottom + 30 }}>{children}</ScrollView>
+      ) : <View style={{ flex: 1, paddingBottom: ins.bottom }}>{children}</View>}
+    </View>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <View style={s2.seg}>
+      {options.map(([k, l]) => (
+        <Pressable key={k} onPress={() => onChange(k)} style={[s2.segB, value === k && s2.segOn]}>
+          <Text style={[s2.segT, value === k && { color: C.deep }]}>{l.toUpperCase()}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function Stepper({ value, onChange, step = 1, min = 0, width = 64 }: { value: number; onChange: (n: number) => void; step?: number; min?: number; width?: number }) {
+  return (
+    <View style={s2.stepper}>
+      <Pressable style={s2.stepB} onPress={() => onChange(Math.max(min, Math.round((value - step) * 100) / 100))} accessibilityLabel="Decrease"><Text style={s2.stepT}>−</Text></Pressable>
+      <TextInput keyboardType="decimal-pad" value={String(value)} onChangeText={(t) => { const n = parseFloat(t.replace(',', '.')); onChange(isNaN(n) ? 0 : n); }}
+        style={[s2.stepIn, { width }]} selectTextOnFocus />
+      <Pressable style={s2.stepB} onPress={() => onChange(Math.round((value + step) * 100) / 100)} accessibilityLabel="Increase"><Text style={s2.stepT}>+</Text></Pressable>
+    </View>
+  );
+}
+
+export const Card = ({ children, style }: { children: React.ReactNode; style?: ViewStyle }) => <View style={[s2.card, style]}>{children}</View>;
+
+const s2 = StyleSheet.create({
+  screen: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg, zIndex: 35, elevation: 28 },
+  screenBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingBottom: 8, borderBottomWidth: 3, borderBottomColor: C.pink },
+  back: { width: 44, height: 44, backgroundColor: C.nav, alignItems: 'center', justifyContent: 'center' },
+  backT: { color: C.ink, fontSize: 30, lineHeight: 32, fontFamily: F.condB },
+  screenTitle: { flex: 1, fontFamily: F.cond, fontSize: 26, color: C.ink },
+  seg: { flexDirection: 'row', backgroundColor: C.nav, padding: 3, gap: 3, marginBottom: 12 },
+  segB: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  segOn: { backgroundColor: C.pink },
+  segT: { fontFamily: F.condB, fontSize: 15, color: C.mut },
+  stepper: { flexDirection: 'row', alignItems: 'center' },
+  stepB: { width: 40, height: 44, backgroundColor: C.deep, alignItems: 'center', justifyContent: 'center' },
+  stepT: { color: C.pink, fontSize: 24, fontFamily: F.condB },
+  stepIn: { height: 44, backgroundColor: C.nav, color: C.ink, textAlign: 'center', fontFamily: F.condB, fontSize: 20, borderWidth: 1, borderColor: C.line },
+  card: { backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: C.pink, padding: 12, marginBottom: 10 },
+});

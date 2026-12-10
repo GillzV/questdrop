@@ -1,0 +1,193 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
+import { C, F } from './theme';
+import { Icon } from './Icon';
+import { fmtDay, fmtTime, useStore } from './store';
+import { rid } from './api';
+import { countBoard, PRESET_EXERCISES, prBoard, toUnit, volumeBoard } from './boards';
+import { Leaderboard } from './Leaderboard';
+import type { Workout, WorkoutSet } from './types';
+
+const DRAFT = 'qd.gym.draft';
+
+function ExercisePicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (n: string) => void }) {
+  const st = useStore();
+  const [q, setQ] = useState('');
+  const custom = st.profile?.customExercises || [];
+  const all: [string, string[]][] = [...(custom.length ? [['Mine', custom] as [string, string[]]] : []), ...PRESET_EXERCISES];
+  const f = q.trim().toLowerCase();
+  const exists = all.some(([, l]) => l.some((x) => x.toLowerCase() === f));
+  return (
+    <Sheet visible={visible} onClose={onClose} eyebrow="Gym" title="Add exercise">
+      <Field value={q} onChangeText={setQ} placeholder="Search or type a new one" autoFocus />
+      {f && !exists ? (
+        <Btn kind="pink" title={`+ Save “${q.trim()}” as my exercise`} style={{ marginTop: 8 }} onPress={async () => {
+          await st.saveProfile({ customExercises: [...custom, q.trim()] }); onPick(q.trim()); setQ('');
+        }} />
+      ) : null}
+      {all.map(([grp, list]) => {
+        const items = list.filter((x) => !f || x.toLowerCase().includes(f));
+        if (!items.length) return null;
+        return (
+          <View key={grp}>
+            <Label>{grp}</Label>
+            <View style={[s.row, { gap: 6 }]}>{items.map((x) => <Chip key={x} label={x} onPress={() => { onPick(x); setQ(''); }} />)}</View>
+          </View>
+        );
+      })}
+    </Sheet>
+  );
+}
+
+function LogTab() {
+  const st = useStore();
+  const unit = st.profile?.unit || 'lb';
+  const [sets, setSets] = useState<WorkoutSet[]>([]);
+  const [note, setNote] = useState('');
+  const [pick, setPick] = useState(false);
+  const [started, setStarted] = useState<number | null>(null);
+  useEffect(() => {
+    AsyncStorage.getItem(DRAFT).then((v) => { if (v) { const d = JSON.parse(v); setSets(d.sets || []); setNote(d.note || ''); setStarted(d.started || null); } }).catch(() => {});
+  }, []);
+  useEffect(() => { AsyncStorage.setItem(DRAFT, JSON.stringify({ sets, note, started })).catch(() => {}); }, [sets, note, started]);
+
+  // Last time you did each exercise, to prefill weight/reps.
+  const last = useMemo(() => {
+    const m: Record<string, WorkoutSet> = {};
+    Object.values(st.workouts).filter((w) => w.by === st.uid).sort((a, b) => a.at - b.at)
+      .forEach((w) => w.sets.forEach((x) => { m[x.exercise] = { ...x, weight: Math.round(toUnit(x.weight, w.unit, unit)) }; }));
+    return m;
+  }, [st.workouts, st.uid, unit]);
+
+  const exercises = [...new Set(sets.map((x) => x.exercise))];
+  const add = (ex: string) => {
+    setPick(false);
+    if (!started) setStarted(Date.now());
+    setSets([...sets, last[ex] ? { ...last[ex] } : { exercise: ex, weight: 45, reps: 10 }]);
+  };
+  const upd = (i: number, p: Partial<WorkoutSet>) => setSets(sets.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const volume = sets.reduce((a, x) => a + x.weight * x.reps, 0);
+
+  return (
+    <>
+      <View style={[s.row, { alignItems: 'center', marginBottom: 10 }]}>
+        <Text style={[s.mut, { flex: 1 }]}>{started ? `Started ${fmtTime(started)} · ${sets.length} sets · ${Math.round(volume).toLocaleString()} ${unit}` : 'Add an exercise to start a workout.'}</Text>
+        <Segmented value={unit} options={[['lb', 'lb'], ['kg', 'kg']]} onChange={(u) => st.saveProfile({ unit: u })} />
+      </View>
+      {exercises.map((ex) => (
+        <Card key={ex}>
+          <Text style={{ fontFamily: F.condB, fontSize: 20, color: C.ink, marginBottom: 6 }}>{ex.toUpperCase()}</Text>
+          {sets.map((x, i) => x.exercise !== ex ? null : (
+            <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+              <Text style={[s.mut, { width: 22 }]}>{sets.slice(0, i + 1).filter((y) => y.exercise === ex).length}</Text>
+              <Stepper value={x.weight} step={5} onChange={(v) => upd(i, { weight: v })} />
+              <Text style={s.mut}>{unit} ×</Text>
+              <Stepper value={x.reps} step={1} width={48} onChange={(v) => upd(i, { reps: Math.round(v) })} />
+              <Pressable onPress={() => setSets(sets.filter((_, j) => j !== i))} style={{ padding: 8 }} accessibilityLabel="Remove set"><Icon name="close" size={16} color={C.mut} /></Pressable>
+            </View>
+          ))}
+          <Btn small title="+ Set" onPress={() => { const prev = [...sets].reverse().find((y) => y.exercise === ex)!; setSets([...sets, { ...prev }]); }} />
+        </Card>
+      ))}
+      <Btn title="+ Add exercise" kind={sets.length ? 'line' : 'pink'} onPress={() => setPick(true)} style={{ marginBottom: 10 }} />
+      {sets.length ? (
+        <>
+          <Field value={note} onChangeText={setNote} placeholder="Note (optional) — e.g. push day, felt strong" maxLength={120} />
+          <View style={[s.row, { marginTop: 10 }]}>
+            <Btn title="Finish & save workout" kind="pink" style={{ flex: 1 }} onPress={async () => {
+              const w: Workout = { id: rid(), by: st.uid!, at: started || Date.now(), unit, sets: sets.filter((x) => x.reps > 0), note: note.trim() };
+              await st.saveWorkout(w); setSets([]); setNote(''); setStarted(null); st.showToast('Workout saved 💪');
+            }} />
+            <Btn kind="bad" title="Discard" onPress={() => { setSets([]); setNote(''); setStarted(null); }} />
+          </View>
+        </>
+      ) : null}
+      <ExercisePicker visible={pick} onClose={() => setPick(false)} onPick={add} />
+    </>
+  );
+}
+
+function HistoryTab() {
+  const st = useStore();
+  const [who, setWho] = useState<'me' | 'all'>('me');
+  const [sure, setSure] = useState<string | null>(null);
+  const ws = Object.values(st.workouts).filter((w) => who === 'all' || w.by === st.uid).sort((a, b) => b.at - a.at);
+  return (
+    <>
+      <Segmented value={who} options={[['me', 'Mine'], ['all', 'Everyone']]} onChange={setWho} />
+      {!ws.length ? <Text style={[s.mut, { textAlign: 'center', padding: 20 }]}>No workouts in the last 60 days.</Text> : null}
+      {ws.map((w) => {
+        const ex = [...new Set(w.sets.map((x) => x.exercise))];
+        const vol = w.sets.reduce((a, x) => a + x.weight * x.reps, 0);
+        return (
+          <Card key={w.id}>
+            <Text style={{ fontFamily: F.condB, fontSize: 18, color: C.ink }}>{fmtDay(w.at).toUpperCase()} · {st.name(w.by).toUpperCase()}</Text>
+            <Text style={s.mut}>{w.sets.length} sets · {Math.round(vol).toLocaleString()} {w.unit}{w.note ? ' · ' + w.note : ''}</Text>
+            {ex.map((e) => {
+              const xs = w.sets.filter((x) => x.exercise === e);
+              return <Text key={e} style={[s.body, { fontSize: 15, marginTop: 3 }]}>{e}: <Text style={s.mut}>{xs.map((x) => `${x.weight}×${x.reps}`).join(', ')}</Text></Text>;
+            })}
+            {w.by === st.uid ? <Btn small kind="bad" style={{ marginTop: 8, alignSelf: 'flex-start' }} title={sure === w.id ? 'Tap again' : 'Delete'}
+              onPress={() => { if (sure !== w.id) { setSure(w.id); return; } st.deleteWorkout(w.id); }} /> : null}
+          </Card>
+        );
+      })}
+    </>
+  );
+}
+
+export function GymBoards() {
+  const st = useStore();
+  const unit = st.profile?.unit || 'lb';
+  const ws = Object.values(st.workouts);
+  const done = [...new Set(ws.flatMap((w) => w.sets.map((x) => x.exercise)))];
+  const [ex, setEx] = useState<string | null>(null);
+  const pick = ex && done.includes(ex) ? ex : done.includes('Bench press') ? 'Bench press' : done[0];
+  return (
+    <>
+      <Leaderboard title="Workouts this week" rows={countBoard(ws)} empty="No workouts logged this week yet." />
+      <Leaderboard title="Weight lifted this week" rows={volumeBoard(ws, unit)} empty="Weight × reps, added up. Log a workout to get on the board." />
+      <Text style={s.sec}>HEAVIEST LIFT (PR)</Text>
+      {done.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 10 }}>
+          {done.map((e) => <Chip key={e} label={e} on={pick === e} onPress={() => setEx(e)} />)}
+        </ScrollView>
+      ) : null}
+      {pick ? <Leaderboard title={pick} rows={prBoard(ws, pick, unit)} empty="" /> : <Text style={s.mut}>Log a lift to see personal records.</Text>}
+    </>
+  );
+}
+
+function ExercisesTab() {
+  const st = useStore();
+  const [n, setN] = useState('');
+  const custom = st.profile?.customExercises || [];
+  return (
+    <>
+      <Text style={[s.mut, { marginBottom: 10 }]}>Your own exercises show at the top of the picker.</Text>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        <TextInput value={n} onChangeText={setN} placeholder="e.g. Smith machine squat" placeholderTextColor="#6f76a0" style={[s.input, { flex: 1 }]} />
+        <Btn title="Add" kind="pink" onPress={async () => { if (!n.trim() || custom.includes(n.trim())) return; await st.saveProfile({ customExercises: [...custom, n.trim()] }); setN(''); }} />
+      </View>
+      {custom.map((c) => (
+        <View key={c} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 12, marginBottom: 6 }}>
+          <Text style={[s.body, { flex: 1 }]}>{c}</Text>
+          <Pressable onPress={() => st.saveProfile({ customExercises: custom.filter((x) => x !== c) })} style={{ padding: 6 }} accessibilityLabel={'Remove ' + c}><Icon name="close" size={16} color={C.bad} /></Pressable>
+        </View>
+      ))}
+      {!custom.length ? <Text style={[s.mut, { textAlign: 'center', padding: 10 }]}>No custom exercises yet.</Text> : null}
+    </>
+  );
+}
+
+export function GymScreen({ onBack }: { onBack: () => void }) {
+  const [tab, setTab] = useState<'log' | 'history' | 'boards' | 'ex'>('log');
+  return (
+    <Screen title="Gym tracker" onBack={onBack}>
+      <Segmented value={tab} options={[['log', 'Log'], ['history', 'History'], ['boards', 'Board'], ['ex', 'Exercises']]} onChange={setTab} />
+      {tab === 'log' ? <LogTab /> : tab === 'history' ? <HistoryTab /> : tab === 'boards' ? <GymBoards /> : <ExercisesTab />}
+    </Screen>
+  );
+}

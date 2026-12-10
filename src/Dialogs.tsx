@@ -6,9 +6,9 @@ import { C, COLORS, F } from './theme';
 import { Icon } from './Icon';
 import { useStore } from './store';
 import { KINDS, kindOf, ROOM_NAMES } from './kinds';
-import { pickPhoto } from './photo';
+import { pickPhoto, pickVideo, PickedVideo } from './photo';
 import { rid } from './api';
-import type { Quest, Reward, Room, Where } from './types';
+import type { Invite, PlaceKind, Quest, Reward, Room, Where } from './types';
 
 /* ---------- profile ---------- */
 export function ProfileDialog({ visible, first, onClose }: { visible: boolean; first?: boolean; onClose: () => void }) {
@@ -47,6 +47,16 @@ export function ProfileDialog({ visible, first, onClose }: { visible: boolean; f
         <Btn title="Choose photo" onPress={async () => { const p = await pickPhoto(false, 128, 0.7); if (p) setPhoto(p); }} />
         {photo ? <Btn title="Remove" kind="bad" onPress={() => setPhoto('')} /> : null}
       </View>
+      {!first && st.code ? (
+        <>
+          <Label>Share location & drives</Label>
+          <View style={[s.row, { alignItems: 'center', backgroundColor: C.nav, padding: 12, flexWrap: 'nowrap' }]}>
+            <Text style={[s.body, { flex: 1, fontSize: 15 }]}>Live location, places you visit and drives are shared with this group, even with the app closed. Uses extra battery.</Text>
+            <Switch value={st.tracking} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff"
+              onValueChange={async (v) => { const e = await st.setSharing(v); if (e) setErr(e); else st.showToast(v ? 'Location sharing on' : 'Location sharing off'); }} />
+          </View>
+        </>
+      ) : null}
       <Text style={s.err}>{err}</Text>
       <Btn title={first ? 'Next' : 'Save'} kind="pink" onPress={save} disabled={busy} />
     </Sheet>
@@ -72,7 +82,7 @@ export function StartDialog({ visible, onClose, locked }: { visible: boolean; on
   const create = async () => {
     if (!gname.trim()) { setErr('Give your group a name.'); return; }
     setBusy(true);
-    try { const c = await st.createGroup(gname.trim()); onClose(); st.showToast('Group created — code ' + c); }
+    try { await st.createGroup(gname.trim()); onClose(); st.showToast('Group created — tap its name to invite people'); }
     catch { setErr('Couldn’t create the group. Try again.'); }
     setBusy(false);
   };
@@ -83,14 +93,14 @@ export function StartDialog({ visible, onClose, locked }: { visible: boolean; on
         <Label>Group name</Label>
         <Field value={gname} onChangeText={setGname} placeholder="e.g. Gil & Jess" maxLength={28} autoFocus />
         <Text style={s.err}>{err}</Text>
-        <Btn title="Create & get code" kind="pink" onPress={create} disabled={busy} />
+        <Btn title="Create group" kind="pink" onPress={create} disabled={busy} />
         <Btn title="Back" onPress={() => { setStep('menu'); setErr(''); }} style={{ marginTop: 8 }} />
       </Sheet>
     );
   }
   return (
     <Sheet visible={visible} onClose={onClose} locked={locked} eyebrow="Your circle" title="Start or join"
-      lead="Groups are private. Nobody gets in without the 6-character invite code.">
+      lead="Groups are private. To join, ask a member for an invite code — each code only works for 5 minutes.">
       <Btn title="Create a new group" kind="pink" onPress={() => { setStep('create'); setErr(''); }} style={{ marginTop: 8 }} />
       <Label>Have an invite code?</Label>
       <Field value={code} onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
@@ -102,7 +112,7 @@ export function StartDialog({ visible, onClose, locked }: { visible: boolean; on
       {st.profile?.groups?.map((g) => (
         <Pressable key={g.code} style={row.item} onPress={async () => { await st.switchGroup(g.code); onClose(); }}>
           <View style={row.ic}><Icon name="key" color={C.pink} /></View>
-          <View style={{ flex: 1 }}><Text style={row.t}>{g.name.toUpperCase()}</Text><Text style={s.mut}>Code {g.code}{g.code === st.code ? ' · current' : ''}</Text></View>
+          <View style={{ flex: 1 }}><Text style={row.t}>{g.name.toUpperCase()}</Text><Text style={s.mut}>{g.code === st.code ? 'Current group' : 'Tap to switch'}</Text></View>
         </Pressable>
       ))}
     </Sheet>
@@ -113,16 +123,35 @@ export function StartDialog({ visible, onClose, locked }: { visible: boolean; on
 export function GroupDialog({ visible, onClose, onStart }: { visible: boolean; onClose: () => void; onStart: () => void }) {
   const st = useStore();
   const [sure, setSure] = useState<string | null>(null);
+  const [inv, setInv] = useState<Invite | null>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!visible) { setInv(null); setSure(null); } }, [visible]);
+  useEffect(() => {
+    if (!inv) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [inv]);
+  const left = inv ? Math.max(0, inv.expiresAt - now) : 0;
+  const mmss = `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`;
   const isOwner = st.meta?.owner === st.uid;
-  const msg = `Join my group "${st.meta?.name || ''}" on Quest Drop. Invite code: ${st.code}`;
+  const msg = inv ? `Join my group "${st.meta?.name || ''}" on Quest Drop. Code: ${inv.code} (works for 5 minutes)` : '';
+
   return (
-    <Sheet visible={visible} onClose={() => { setSure(null); onClose(); }} eyebrow="Invite code" title={st.meta?.name || 'Group'}
-      lead="Share this code. Only people who enter it can join.">
-      <Text style={{ fontFamily: F.cond, fontSize: 54, letterSpacing: 10, textAlign: 'center', color: C.pink, backgroundColor: C.nav, paddingVertical: 14, marginVertical: 10 }}>{st.code}</Text>
-      <View style={s.row}>
-        <Btn title="Share invite" kind="pink" style={{ flex: 1 }} onPress={() => Share.share({ message: msg })} />
-        <Btn title="Copy" onPress={async () => { await Clipboard.setStringAsync(st.code || ''); st.showToast('Code copied'); }} />
-      </View>
+    <Sheet visible={visible} onClose={onClose} eyebrow="Invite" title={st.meta?.name || 'Group'}
+      lead="Make a code right before you share it. Each code works for 5 minutes, so nobody can guess their way in.">
+      {inv && left > 0 ? (
+        <>
+          <Text style={{ fontFamily: F.cond, fontSize: 54, letterSpacing: 10, textAlign: 'center', color: C.pink, backgroundColor: C.nav, paddingTop: 14, marginTop: 10 }}>{inv.code}</Text>
+          <Text style={[s.mut, { textAlign: 'center', backgroundColor: C.nav, paddingBottom: 12, marginBottom: 10 }]}>Expires in {mmss}</Text>
+          <View style={s.row}>
+            <Btn title="Share invite" kind="pink" style={{ flex: 1 }} onPress={() => Share.share({ message: msg })} />
+            <Btn title="Copy" onPress={async () => { await Clipboard.setStringAsync(inv.code); st.showToast('Code copied'); }} />
+          </View>
+        </>
+      ) : (
+        <Btn title={inv ? 'Code expired — make a new one' : 'Make an invite code'} kind="pink" style={{ marginTop: 10 }}
+          onPress={async () => setInv(await st.createInvite())} />
+      )}
       <Label>{`Members (${Object.keys(st.members).length})`}</Label>
       {Object.values(st.members).map((m) => (
         <View key={m.id} style={[row.item, { borderLeftColor: m.color }]}>
@@ -148,19 +177,19 @@ export function GroupDialog({ visible, onClose, onStart }: { visible: boolean; o
 }
 
 /* ---------- new quest ---------- */
-export type QuestPreset = { where?: Where; houseOf?: string; roomId?: string | null };
+export type QuestPreset = { where?: Where; houseOf?: string | null; roomId?: string | null };
 export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
   visible: boolean; onClose: () => void; preset: QuestPreset; onPlace: (q: Quest, reward: string) => void;
 }) {
   const st = useStore();
   const others = Object.values(st.members).filter((m) => m.id !== st.uid);
-  const houses = Object.values(st.members).filter((m) => m.house);
+  const places = Object.values(st.places).sort((a, b) => Number(b.members.includes(st.uid || '')) - Number(a.members.includes(st.uid || '')));
   const [kind, setKind] = useState('cardio');
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [forId, setFor] = useState('any');
   const [where, setWhere] = useState<Where>('map');
-  const [houseOf, setHouseOf] = useState<string>('');
+  const [placeId, setPlaceId] = useState<string>('');
   const [roomId, setRoomId] = useState<string | null>(null);
   const [reward, setReward] = useState('');
   const [err, setErr] = useState('');
@@ -168,18 +197,18 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
     if (!visible) return;
     const k = kindOf('cardio');
     setKind(k[0]); setTitle(k[2]); setDetails(k[3]); setFor(others[0]?.id || 'any');
-    setWhere(preset.where || 'map'); setHouseOf(preset.houseOf || (houses.find((h) => h.id === st.uid) || houses[0])?.id || '');
+    setWhere(preset.where || 'map'); setPlaceId(preset.houseOf || places[0]?.id || '');
     setRoomId(preset.roomId ?? null); setReward(''); setErr('');
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const rooms = st.members[houseOf]?.house?.rooms || [];
+  const rooms = st.places[placeId]?.rooms || [];
   const go = () => {
     if (!title.trim()) { setErr('Give the quest a name.'); return; }
-    if (where === 'house' && !houseOf) { setErr('No house set yet — set yours from the House tab, or pick another place.'); return; }
+    if (where === 'house' && !placeId) { setErr('Add a place first (Places tab), or pick another option.'); return; }
     const q: Quest = {
       id: rid(), title: title.trim(), details: details.trim(), kind, where, latitude: null, longitude: null,
-      houseOf: where === 'house' ? houseOf : null, roomId: where === 'house' ? roomId : null,
-      by: st.uid!, for: forId, status: 'open', proof: null, denied: null, reviewer: null, created: Date.now(),
+      houseOf: where === 'house' ? placeId : null, roomId: where === 'house' ? roomId : null,
+      by: st.uid!, for: forId, status: 'open', proof: null, denied: null, reviewer: null, doneAt: null, created: Date.now(),
     };
     onPlace(q, reward.trim());
   };
@@ -188,9 +217,7 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
       <Label>Quest</Label>
       <Field value={title} onChangeText={setTitle} maxLength={48} />
       <View style={[s.row, { marginTop: 8, gap: 6 }]}>
-        {KINDS.map((k) => (
-          <Chip key={k[0]} label={k[2]} icon={k[1]} on={kind === k[0]} onPress={() => { setKind(k[0]); setTitle(k[2]); setDetails(k[3]); }} />
-        ))}
+        {KINDS.map((k) => <Chip key={k[0]} label={k[2]} icon={k[1]} on={kind === k[0]} onPress={() => { setKind(k[0]); setTitle(k[2]); setDetails(k[3]); }} />)}
       </View>
       <Label>Quest details</Label>
       <Field value={details} onChangeText={setDetails} multiline maxLength={240} />
@@ -203,22 +230,22 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
       <Label>Where</Label>
       <View style={[s.row, { gap: 6 }]}>
         <Chip label="Map pin" icon="pin" on={where === 'map'} onPress={() => setWhere('map')} />
-        <Chip label="House" icon="house" on={where === 'house'} onPress={() => setWhere('house')} />
+        <Chip label="A place" icon="house" on={where === 'house'} onPress={() => setWhere('house')} />
         <Chip label="Anywhere" on={where === 'none'} onPress={() => setWhere('none')} />
       </View>
-      {where === 'house' && (houses.length ? (
+      {where === 'house' && (places.length ? (
         <>
-          <Label>Whose house</Label>
+          <Label>Which place</Label>
           <View style={[s.row, { gap: 6 }]}>
-            {houses.map((h) => <Chip key={h.id} label={h.id === st.uid ? 'My house' : h.name + '’s house'} on={houseOf === h.id} onPress={() => { setHouseOf(h.id); setRoomId(null); }} />)}
+            {places.map((p) => <Chip key={p.id} label={p.name} on={placeId === p.id} onPress={() => { setPlaceId(p.id); setRoomId(null); }} />)}
           </View>
           <Label>Room</Label>
           <View style={[s.row, { gap: 6 }]}>
-            <Chip label="Whole house" on={!roomId} onPress={() => setRoomId(null)} />
+            <Chip label="Whole place" on={!roomId} onPress={() => setRoomId(null)} />
             {rooms.map((r) => <Chip key={r.id} label={r.name} on={roomId === r.id} onPress={() => setRoomId(r.id)} />)}
           </View>
         </>
-      ) : <Text style={s.err}>No one has set a house yet — set yours from the House tab.</Text>)}
+      ) : <Text style={s.err}>No places yet — add one from the Places tab.</Text>)}
       <Label hint="optional">Reward</Label>
       <Field value={reward} onChangeText={setReward} placeholder="e.g. Movie night, your pick" maxLength={60} />
       <Text style={s.err}>{err}</Text>
@@ -227,28 +254,42 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
   );
 }
 
-/* ---------- proof ---------- */
-export function ProofDialog({ quest, onClose }: { quest: Quest | null; onClose: () => void }) {
-  const st = useStore();
+/* ---------- photo / video proof (quests and reward delivery) ---------- */
+export function ProofSheet({ visible, title, eyebrow, lead, submitLabel, onSubmit, onClose }: {
+  visible: boolean; title: string; eyebrow: string; lead: string; submitLabel: string;
+  onSubmit: (img: string, video: PickedVideo | null, note: string) => Promise<void>; onClose: () => void;
+}) {
   const [img, setImg] = useState('');
+  const [video, setVideo] = useState<PickedVideo | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setImg(''); setNote(''); }, [quest?.id]);
-  if (!quest) return null;
-  const reviewer = quest.by === st.uid ? 'Someone else in the group' : st.name(quest.by);
+  const [err, setErr] = useState('');
+  useEffect(() => { if (visible) { setImg(''); setVideo(null); setNote(''); setErr(''); } }, [visible]);
+  const vid = async (camera: boolean) => {
+    setErr('');
+    try { const v = await pickVideo(camera); if (v) { setVideo(v); setImg(''); } } catch (e) { setErr((e as Error).message); }
+  };
   return (
-    <Sheet visible={!!quest} onClose={onClose} eyebrow="Submit quest" title={quest.title}
-      lead={`Add a photo as proof, or just submit. ${reviewer} will approve or deny it.`}>
-      <Label hint="optional">Proof photo</Label>
+    <Sheet visible={visible} onClose={() => !busy && onClose()} eyebrow={eyebrow} title={title} lead={lead}>
+      <Label hint="optional">Photo</Label>
       <View style={s.row}>
-        <Btn title="Take photo" kind="pink" style={{ flex: 1 }} onPress={async () => { const p = await pickPhoto(true); if (p) setImg(p); }} />
-        <Btn title="From gallery" style={{ flex: 1 }} onPress={async () => { const p = await pickPhoto(false); if (p) setImg(p); }} />
+        <Btn title="Take photo" kind="pink" style={{ flex: 1 }} onPress={async () => { const p = await pickPhoto(true); if (p) { setImg(p); setVideo(null); } }} />
+        <Btn title="Gallery" style={{ flex: 1 }} onPress={async () => { const p = await pickPhoto(false); if (p) { setImg(p); setVideo(null); } }} />
+      </View>
+      <Label hint="optional · up to 15 s">Video</Label>
+      <View style={s.row}>
+        <Btn title="Record video" style={{ flex: 1 }} onPress={() => vid(true)} />
+        <Btn title="Pick video" style={{ flex: 1 }} onPress={() => vid(false)} />
       </View>
       {img ? <Image source={{ uri: img }} style={{ width: '100%', height: 220, marginTop: 10 }} resizeMode="cover" /> : null}
+      {video ? <Text style={[s.body, { marginTop: 10, color: C.ok }]}>🎬 Video ready · {video.mb.toFixed(1)} MB{video.seconds ? ` · ${video.seconds}s` : ''}</Text> : null}
       <Label hint="optional">Note</Label>
       <Field value={note} onChangeText={setNote} multiline maxLength={200} placeholder="Ran 6.2 miles, felt great" />
-      <Btn title="Submit for review" kind="pink" style={{ marginTop: 16 }} disabled={busy} onPress={async () => {
-        setBusy(true); await st.submitProof(quest, img, note.trim()); setBusy(false); onClose(); st.showToast('Submitted — waiting for review');
+      <Text style={s.err}>{err}</Text>
+      <Btn title={busy ? (video ? 'Uploading video…' : 'Sending…') : submitLabel} kind="pink" disabled={busy} onPress={async () => {
+        setBusy(true);
+        try { await onSubmit(img, video, note.trim()); onClose(); } catch { setErr('Upload failed. Check your connection and try again.'); }
+        setBusy(false);
       }} />
     </Sheet>
   );
@@ -266,7 +307,7 @@ export function RewardDialog({ visible, onClose }: { visible: boolean; onClose: 
   useEffect(() => { if (visible) { setText(''); setFor(others[0]?.id || 'any'); setPicked([]); setErr(''); } }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Sheet visible={visible} onClose={onClose} eyebrow="Rewards" title="Set a reward"
-      lead="Pick one or more quests. Once they’re all approved, the reward can be claimed.">
+      lead="Pick one or more quests. Whoever completes them can claim it, and you mark it given.">
       <Label>Reward</Label>
       <Field value={text} onChangeText={setText} placeholder="e.g. Breakfast in bed" maxLength={60} />
       <Label>For</Label>
@@ -287,7 +328,7 @@ export function RewardDialog({ visible, onClose }: { visible: boolean; onClose: 
       <Text style={s.err}>{err}</Text>
       <Btn title="Save reward" kind="pink" onPress={async () => {
         if (!text.trim() || !picked.length) { setErr('Type a reward and pick at least one quest.'); return; }
-        const r: Reward = { id: rid(), text: text.trim(), quests: picked, by: st.uid!, for: forId, claimed: false, claimedBy: null, created: Date.now() };
+        const r: Reward = { id: rid(), text: text.trim(), quests: picked, by: st.uid!, for: forId, claimed: false, claimedBy: null, status: 'open', created: Date.now() };
         await st.addReward(r); onClose(); st.showToast('Reward set');
       }} />
     </Sheet>
@@ -302,7 +343,7 @@ export function RoomDialog({ room, isNew, onSave, onDelete, onClose }: {
   useEffect(() => setN(room?.name || ''), [room?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!room) return null;
   return (
-    <Sheet visible={!!room} onClose={onClose} eyebrow="House plan" title={isNew ? 'Name this room' : 'Edit room'}>
+    <Sheet visible={!!room} onClose={onClose} eyebrow="Floor plan" title={isNew ? 'Name this room' : 'Edit room'}>
       <Label>Room name</Label>
       <Field value={n} onChangeText={setN} placeholder="Kitchen" maxLength={20} />
       <View style={[s.row, { marginTop: 8, gap: 6 }]}>{ROOM_NAMES.map((r) => <Chip key={r} label={r} on={n === r} onPress={() => setN(r)} />)}</View>
@@ -310,6 +351,31 @@ export function RoomDialog({ room, isNew, onSave, onDelete, onClose }: {
         <Btn title="Save room" kind="pink" style={{ flex: 1 }} onPress={() => onSave({ ...room, name: n.trim() || 'Room' })} />
         {isNew ? <Btn title="Cancel" onPress={onClose} /> : <Btn title="Delete" kind="bad" onPress={() => onDelete(room.id)} />}
       </View>
+    </Sheet>
+  );
+}
+
+/* ---------- new place ---------- */
+export const PLACE_KINDS: [PlaceKind, string, string][] = [['home', 'Home', 'house'], ['work', 'Work', 'key'], ['gym', 'Gym', 'dumbbell'], ['school', 'School', 'list'], ['other', 'Other', 'pin']];
+export function PlaceDialog({ visible, onClose, onNext }: { visible: boolean; onClose: () => void; onNext: (name: string, kind: PlaceKind, joinIt: boolean) => void }) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<PlaceKind>('home');
+  const [joinIt, setJoin] = useState(true);
+  useEffect(() => { if (visible) { setName(''); setKind('home'); setJoin(true); } }, [visible]);
+  return (
+    <Sheet visible={visible} onClose={onClose} eyebrow="Places" title="Add a place"
+      lead="Homes, work, the gym — anywhere with a border. Others in the group can join it.">
+      <Label>Type</Label>
+      <View style={[s.row, { gap: 6 }]}>
+        {PLACE_KINDS.map(([k, l, i]) => <Chip key={k} label={l} icon={i} on={kind === k} onPress={() => { setKind(k); if (!name || PLACE_KINDS.some((x) => x[1] === name)) setName(l); }} />)}
+      </View>
+      <Label>Name</Label>
+      <Field value={name} onChangeText={setName} placeholder="e.g. Mom’s house" maxLength={24} />
+      <View style={[s.row, { alignItems: 'center', marginTop: 14, flexWrap: 'nowrap' }]}>
+        <Switch value={joinIt} onValueChange={setJoin} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff" />
+        <Text style={[s.body, { flex: 1 }]}>I live / belong here</Text>
+      </View>
+      <Btn title="Next: tap it on the map" kind="pink" style={{ marginTop: 16 }} onPress={() => onNext(name.trim() || PLACE_KINDS.find((x) => x[0] === kind)![1], kind, joinIt)} />
     </Sheet>
   );
 }

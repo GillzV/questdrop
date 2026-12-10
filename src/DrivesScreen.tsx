@@ -1,0 +1,125 @@
+import React, { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
+import { Btn, Card, Screen, Segmented, s } from './ui';
+import { C, F } from './theme';
+import { fmtDay, fmtTime, useStore } from './store';
+import { milesBoard, topSpeedBoard, weekStart } from './boards';
+import { Leaderboard } from './Leaderboard';
+import { RouteMap } from './RouteMap';
+import type { Trip } from './types';
+import { del } from './api';
+
+const dur = (ms: number) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`; };
+const since = (ms: number) => { const sec = Math.round(ms / 1000); return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`; };
+
+function SpeedChart({ t }: { t: Trip }) {
+  const [w, setW] = useState(0);
+  const H = 180, padL = 34, padB = 22, padT = 10;
+  const pts = t.points;
+  if (pts.length < 2) return null;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  const top = Math.max(30, Math.ceil(t.maxMph / 20) * 20);
+  const x = (tt: number) => padL + ((tt - t0) / (t1 - t0)) * (w - padL - 8);
+  const y = (mph: number) => padT + (1 - mph / top) * (H - padT - padB);
+  const ticks = [0, top / 2, top];
+  return (
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ backgroundColor: C.nav, marginBottom: 12, paddingVertical: 8 }}>
+      {w > 0 ? (
+        <Svg width={w} height={H}>
+          {ticks.map((v) => (
+            <React.Fragment key={v}>
+              <Line x1={padL} x2={w - 8} y1={y(v)} y2={y(v)} stroke={C.line} strokeWidth={1} />
+              <SvgText x={padL - 6} y={y(v) + 4} fontSize={11} fill={C.mut} textAnchor="end">{Math.round(v)}</SvgText>
+            </React.Fragment>
+          ))}
+          <Polyline points={pts.map((p) => `${x(p.t)},${y(p.mph)}`).join(' ')} fill="none" stroke={C.pink} strokeWidth={2.5} strokeLinejoin="round" />
+          {t.marks.map((m) => <Circle key={m.mph} cx={x(m.t)} cy={y(m.mph)} r={5} fill={C.warn} stroke="#fff" strokeWidth={2} />)}
+          <SvgText x={padL} y={H - 4} fontSize={11} fill={C.mut}>{fmtTime(t0)}</SvgText>
+          <SvgText x={w - 8} y={H - 4} fontSize={11} fill={C.mut} textAnchor="end">{fmtTime(t1)}</SvgText>
+        </Svg>
+      ) : <View style={{ height: H }} />}
+    </View>
+  );
+}
+
+function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
+  const st = useStore();
+  const [sure, setSure] = useState(false);
+  return (
+    <Screen title={`${st.name(t.by)} · ${fmtDay(t.startAt)}`} onBack={onBack}>
+      <RouteMap routes={[t.points]} dots={t.points.length ? [t.points[0], t.points[t.points.length - 1]] : []} />
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        {[[t.miles.toFixed(1), 'miles'], [String(t.maxMph), 'top mph'], [String(t.avgMph), 'avg mph'], [dur(t.endAt - t.startAt), 'time']].map(([v, l]) => (
+          <View key={l} style={{ flex: 1, backgroundColor: C.nav, padding: 10, alignItems: 'center' }}>
+            <Text style={{ fontFamily: F.cond, fontSize: 24, color: C.ink }}>{v}</Text>
+            <Text style={s.mut}>{l}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={s.sec}>SPEED OVER TIME</Text>
+      <SpeedChart t={t} />
+      <Text style={s.sec}>SPEED MILESTONES</Text>
+      {t.marks.length ? t.marks.sort((a, b) => a.mph - b.mph).map((m) => (
+        <View key={m.mph} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>
+          <Text style={{ fontFamily: F.cond, fontSize: 22, color: C.warn, width: 90 }}>{m.mph} MPH</Text>
+          <Text style={[s.body, { flex: 1 }]}>first hit at {fmtTime(m.t)}</Text>
+          <Text style={s.mut}>{since(m.t - t.startAt)} in</Text>
+        </View>
+      )) : <Text style={s.mut}>Stayed under 25 mph.</Text>}
+      <Text style={[s.mut, { marginTop: 8 }]}>{fmtTime(t.startAt)} → {fmtTime(t.endAt)}. GPS speeds can be off by a few mph.</Text>
+      {t.by === st.uid ? <Btn kind="bad" title={sure ? 'Tap again' : 'Delete this drive'} style={{ marginTop: 12 }} onPress={() => { if (!sure) { setSure(true); return; } del(st.code!, 'trips', t.id).catch(() => {}); st.showToast('Drive deleted'); onBack(); }} /> : null}
+    </Screen>
+  );
+}
+
+export function DriveBoards() {
+  const st = useStore();
+  const trips = Object.values(st.trips);
+  return (
+    <>
+      <Leaderboard title="Top speed this week" rows={topSpeedBoard(trips, weekStart())} empty="No drives this week yet." />
+      <Leaderboard title="Top speed — last 60 days" rows={topSpeedBoard(trips)} empty="No drives recorded yet." />
+      <Leaderboard title="Miles driven this week" rows={milesBoard(trips)} empty="No drives this week yet." />
+    </>
+  );
+}
+
+export function DrivesScreen({ onBack }: { onBack: () => void }) {
+  const st = useStore();
+  const [tab, setTab] = useState<'trips' | 'boards'>('trips');
+  const [who, setWho] = useState<string>('all');
+  const [open, setOpen] = useState<string | null>(null);
+  if (open && st.trips[open]) return <TripView t={st.trips[open]} onBack={() => setOpen(null)} />;
+  const trips = Object.values(st.trips).filter((t) => who === 'all' || t.by === who).sort((a, b) => b.startAt - a.startAt);
+  return (
+    <Screen title="Drives & speed" onBack={onBack}>
+      <Segmented value={tab} options={[['trips', 'Drives'], ['boards', 'Leaderboard']]} onChange={setTab} />
+      {!st.tracking ? <Card style={{ borderLeftColor: C.warn }}><Text style={s.body}>Turn on location sharing in your profile to record your drives automatically.</Text></Card> : null}
+      {tab === 'boards' ? (
+        <>
+          <DriveBoards />
+          <Text style={s.mut}>Drive safe — speeds are recorded from GPS, and nobody wins a ticket.</Text>
+        </>
+      ) : (
+        <>
+          <View style={[s.row, { gap: 6, marginBottom: 10 }]}>
+            {[['all', 'Everyone'], ...Object.values(st.members).map((m) => [m.id, m.id === st.uid ? 'Me' : m.name])].map(([id, l]) => (
+              <Pressable key={id} onPress={() => setWho(id)} style={[s.chip, who === id && s.chipOn]}><Text style={s.chipT}>{l}</Text></Pressable>
+            ))}
+          </View>
+          {!trips.length ? <Text style={[s.mut, { textAlign: 'center', padding: 20 }]}>No drives yet. Drives start automatically above 12 mph and end after 4 minutes stopped.</Text> : null}
+          {trips.map((t) => (
+            <Pressable key={t.id} onPress={() => setOpen(t.id)} style={{ backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: st.members[t.by]?.color || C.pink, padding: 12, marginBottom: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={{ flex: 1, fontFamily: F.condB, fontSize: 18, color: C.ink }}>{st.name(t.by).toUpperCase()} · {fmtDay(t.startAt).toUpperCase()}</Text>
+                <Text style={{ fontFamily: F.cond, fontSize: 20, color: C.pink }}>{t.maxMph} MPH</Text>
+              </View>
+              <Text style={s.mut}>{fmtTime(t.startAt)} – {fmtTime(t.endAt)} · {t.miles.toFixed(1)} mi · avg {t.avgMph} mph</Text>
+            </Pressable>
+          ))}
+        </>
+      )}
+    </Screen>
+  );
+}

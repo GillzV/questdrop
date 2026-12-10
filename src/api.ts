@@ -2,10 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initializeApp, getApps } from 'firebase/app';
 import { initializeAuth, getAuth, signInAnonymously, onAuthStateChanged, Auth } from 'firebase/auth';
 import {
-  getFirestore, initializeFirestore, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, updateDoc, arrayUnion, Firestore,
+  getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot, updateDoc,
+  arrayUnion, arrayRemove, query, where, orderBy, limit, writeBatch, Firestore, DocumentData,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebaseConfig';
-import type { GroupMeta, Member, Profile, Quest, Reward } from './types';
+import type { GroupMeta, Invite, Member, Profile } from './types';
 
 // getReactNativePersistence only exists in Firebase's React Native build, which Metro picks automatically.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -16,43 +17,31 @@ let db: Firestore;
 function init() {
   if (db) return;
   const app = getApps()[0] || initializeApp(firebaseConfig);
-  try {
-    auth = initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) });
-  } catch {
-    auth = getAuth(app);
-  }
-  try {
-    db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
-  } catch {
-    db = getFirestore(app);
-  }
+  try { auth = initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) }); } catch { auth = getAuth(app); }
+  try { db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); } catch { db = getFirestore(app); }
 }
 
 /** Signs in anonymously once; the same id is kept on this phone across launches. */
 export function ensureUser(): Promise<string> {
   init();
   return new Promise((resolve, reject) => {
-    const off = onAuthStateChanged(auth, (u) => {
-      if (u) {
-        off();
-        resolve(u.uid);
-      }
-    });
+    const off = onAuthStateChanged(auth, (u) => { if (u) { off(); resolve(u.uid); } });
     if (!auth.currentUser) signInAnonymously(auth).catch((e) => { off(); reject(e); });
   });
 }
 
 /** Firestore rejects `undefined`; strip it. */
-const clean = <T,>(o: T): T => JSON.parse(JSON.stringify(o, (_k, v) => (v === undefined ? null : v)));
-
+export const clean = <T,>(o: T): T => JSON.parse(JSON.stringify(o, (_k, v) => (v === undefined ? null : v)));
 export const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const longId = () => Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
 
-// Invite codes: 6 characters, no look-alikes (0/O, 1/I/L).
+// Invite codes: 6 characters, no look-alikes (0/O, 1/I/L). Each one works for 5 minutes.
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+export const INVITE_MS = 5 * 60 * 1000;
 
-/* ---------- profile (private to this user) ---------- */
+/* ---------- profile (private) ---------- */
 export async function getProfile(uid: string): Promise<Profile | null> {
   const s = await getDoc(doc(db, 'users', uid));
   return s.exists() ? (s.data() as Profile) : null;
@@ -60,61 +49,159 @@ export async function getProfile(uid: string): Promise<Profile | null> {
 export const saveProfile = (uid: string, p: Profile) => setDoc(doc(db, 'users', uid), clean(p));
 
 /* ---------- groups ---------- */
-export async function findGroup(code: string): Promise<GroupMeta | null> {
-  const s = await getDoc(doc(db, 'groups', code));
+export async function getGroup(gid: string): Promise<GroupMeta | null> {
+  const s = await getDoc(doc(db, 'groups', gid));
   return s.exists() ? (s.data() as GroupMeta) : null;
 }
 
 export async function createGroup(name: string, me: Member): Promise<string> {
-  let code = newCode();
-  for (let i = 0; i < 5 && (await findGroup(code)); i++) code = newCode();
-  const meta: GroupMeta = { code, name, owner: me.id, banned: [], created: Date.now() };
-  await setDoc(doc(db, 'groups', code), meta);
-  await setDoc(doc(db, 'groups', code, 'members', me.id), clean(me));
-  return code;
+  const gid = longId();
+  const meta: GroupMeta = { code: gid, name, owner: me.id, banned: [], created: Date.now() };
+  await setDoc(doc(db, 'groups', gid), meta);
+  await setDoc(doc(db, 'groups', gid, 'members', me.id), clean({ ...me, invite: null }));
+  return gid;
 }
 
-/** Joining = writing your own member doc. The security rules refuse it if you were removed. */
-export async function joinGroup(code: string, me: Member) {
-  const ref = doc(db, 'groups', code, 'members', me.id);
-  const s = await getDoc(ref).catch(() => null);
-  if (s && s.exists()) return; // already a member; keep house etc.
-  await setDoc(ref, clean(me));
+/** Makes a fresh 6-character code that works for 5 minutes. */
+export async function createInvite(gid: string, groupName: string, uid: string): Promise<Invite> {
+  for (let i = 0; i < 6; i++) {
+    const code = newCode();
+    const old = await getDoc(doc(db, 'invites', code)).catch(() => null);
+    if (old && old.exists() && (old.data() as Invite).expiresAt > Date.now()) continue;
+    const inv: Invite = { code, groupId: gid, groupName, createdBy: uid, expiresAt: Date.now() + INVITE_MS };
+    await setDoc(doc(db, 'invites', code), inv);
+    return inv;
+  }
+  throw new Error('Could not make a code');
 }
 
-export const saveMember = (code: string, m: Member) => setDoc(doc(db, 'groups', code, 'members', m.id), clean(m));
-export const leaveGroup = (code: string, uid: string) => deleteDoc(doc(db, 'groups', code, 'members', uid));
-export async function removeMember(code: string, uid: string) {
-  await updateDoc(doc(db, 'groups', code), { banned: arrayUnion(uid) });
-  await deleteDoc(doc(db, 'groups', code, 'members', uid));
+export async function getInvite(code: string): Promise<Invite | null> {
+  const s = await getDoc(doc(db, 'invites', code));
+  return s.exists() ? (s.data() as Invite) : null;
 }
 
-export const saveQuest = (code: string, q: Quest) => setDoc(doc(db, 'groups', code, 'quests', q.id), clean(q));
-export const deleteQuest = (code: string, id: string) => deleteDoc(doc(db, 'groups', code, 'quests', id));
-export const saveReward = (code: string, r: Reward) => setDoc(doc(db, 'groups', code, 'rewards', r.id), clean(r));
-export const deleteReward = (code: string, id: string) => deleteDoc(doc(db, 'groups', code, 'rewards', id));
+/** Joining = writing your own member doc with a valid, unexpired invite. The rules check it. */
+export async function joinWithInvite(inv: Invite, me: Member) {
+  await setDoc(doc(db, 'groups', inv.groupId, 'members', me.id), clean({ ...me, invite: inv.code }));
+}
 
-export type GroupData = { meta: GroupMeta | null; members: Record<string, Member>; quests: Record<string, Quest>; rewards: Record<string, Reward> };
+export async function isMember(gid: string, uid: string) {
+  const s = await getDoc(doc(db, 'groups', gid, 'members', uid)).catch(() => null);
+  return !!(s && s.exists());
+}
+
+export const saveMember = (gid: string, m: Member) => setDoc(doc(db, 'groups', gid, 'members', m.id), clean(m));
+export const leaveGroup = (gid: string, uid: string) => deleteDoc(doc(db, 'groups', gid, 'members', uid));
+export async function removeMember(gid: string, uid: string) {
+  await updateDoc(doc(db, 'groups', gid), { banned: arrayUnion(uid) });
+  await deleteDoc(doc(db, 'groups', gid, 'members', uid));
+}
+
+/* ---------- generic group collections ---------- */
+export type Col = 'quests' | 'rewards' | 'places' | 'lists' | 'workouts' | 'trips' | 'visits' | 'live';
+export const put = <T extends { id: string }>(gid: string, col: Col, o: T) => setDoc(doc(db, 'groups', gid, col, o.id), clean(o));
+export const del = (gid: string, col: Col, id: string) => deleteDoc(doc(db, 'groups', gid, col, id));
+export async function delMany(gid: string, col: Col, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 400) {
+    const b = writeBatch(db);
+    ids.slice(i, i + 400).forEach((id) => b.delete(doc(db, 'groups', gid, col, id)));
+    await b.commit();
+  }
+}
+export const joinPlace = (gid: string, pid: string, uid: string) => updateDoc(doc(db, 'groups', gid, 'places', pid), { members: arrayUnion(uid) });
+export const leavePlace = (gid: string, pid: string, uid: string) => updateDoc(doc(db, 'groups', gid, 'places', pid), { members: arrayRemove(uid) });
+
+type Listener = (rows: Record<string, any>) => void;
+const toMap = (docs: { data: () => DocumentData }[]) => {
+  const m: Record<string, any> = {};
+  docs.forEach((d) => { const v = d.data(); if (v && v.id) m[v.id] = v; });
+  return m;
+};
 
 /** Live-subscribes to everything in a group. Returns an unsubscribe function. */
-export function subscribeGroup(code: string, onData: (d: Partial<GroupData>) => void, onError: (e: Error) => void) {
-  const toMap = <T extends { id: string }>(docs: { data: () => unknown }[]) => {
-    const m: Record<string, T> = {};
-    docs.forEach((d) => { const v = d.data() as T; if (v && v.id) m[v.id] = v; });
-    return m;
-  };
+export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists', Listener>> & { members: Listener }, onError: (e: Error) => void) {
+  const g = (c: string) => collection(db, 'groups', gid, c);
+  const since = Date.now() - 1000 * 60 * 60 * 24 * 60; // last 60 days of history
   const offs = [
-    onSnapshot(doc(db, 'groups', code), (s) => onData({ meta: s.exists() ? (s.data() as GroupMeta) : null }), onError),
-    onSnapshot(collection(db, 'groups', code, 'members'), (s) => onData({ members: toMap<Member>(s.docs) }), onError),
-    onSnapshot(collection(db, 'groups', code, 'quests'), (s) => onData({ quests: toMap<Quest>(s.docs) }), onError),
-    onSnapshot(collection(db, 'groups', code, 'rewards'), (s) => onData({ rewards: toMap<Reward>(s.docs) }), onError),
+    onSnapshot(doc(db, 'groups', gid), (s) => on.meta(s.exists() ? (s.data() as GroupMeta) : null), onError),
+    onSnapshot(g('members'), (s) => on.members(toMap(s.docs)), onError),
   ];
+  const sub = (key: Col | 'myLists', q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
+    const f = on[key];
+    if (f) offs.push(onSnapshot(q as any, (s: any) => f(toMap(s.docs)), () => {}));
+  };
+  sub('quests', g('quests'));
+  sub('rewards', g('rewards'));
+  sub('places', g('places'));
+  sub('lists', query(g('lists'), where('private', '==', false)));
+  sub('myLists', query(g('lists'), where('createdBy', '==', uid)));
+  sub('workouts', query(g('workouts'), where('at', '>=', since)));
+  sub('trips', query(g('trips'), where('startAt', '>=', since)));
+  sub('visits', query(g('visits'), where('arrivedAt', '>=', Date.now() - 1000 * 60 * 60 * 24 * 14)));
+  sub('live', g('live'));
   return () => offs.forEach((f) => f());
+}
+
+/* ---------- media (photos/videos) stored in Firestore chunks: free, no paid Storage needed ---------- */
+const CHUNK = 700_000; // characters of base64 per document (docs max ~1 MB)
+export async function uploadMedia(gid: string, base64: string, mime: string, by: string): Promise<string> {
+  const id = rid();
+  const n = Math.ceil(base64.length / CHUNK);
+  await setDoc(doc(db, 'groups', gid, 'media', id), { id, mime, n, by, size: base64.length, at: Date.now() });
+  for (let i = 0; i < n; i++) {
+    await setDoc(doc(db, 'groups', gid, 'media', id, 'chunks', String(i)), { i, d: base64.slice(i * CHUNK, (i + 1) * CHUNK) });
+  }
+  return id;
+}
+export async function downloadMedia(gid: string, id: string): Promise<{ mime: string; base64: string } | null> {
+  const m = await getDoc(doc(db, 'groups', gid, 'media', id));
+  if (!m.exists()) return null;
+  const meta = m.data() as { mime: string; n: number };
+  const parts: string[] = [];
+  for (let i = 0; i < meta.n; i++) {
+    const c = await getDoc(doc(db, 'groups', gid, 'media', id, 'chunks', String(i)));
+    if (!c.exists()) return null;
+    parts.push((c.data() as { d: string }).d);
+  }
+  return { mime: meta.mime, base64: parts.join('') };
+}
+export async function deleteMedia(gid: string, id: string) {
+  const m = await getDoc(doc(db, 'groups', gid, 'media', id)).catch(() => null);
+  if (!m || !m.exists()) return;
+  const n = (m.data() as { n: number }).n;
+  for (let i = 0; i < n; i++) await deleteDoc(doc(db, 'groups', gid, 'media', id, 'chunks', String(i))).catch(() => {});
+  await deleteDoc(doc(db, 'groups', gid, 'media', id)).catch(() => {});
+}
+
+/* ---------- personal food log (private to you) ---------- */
+export const putFood = <T extends { id: string }>(uid: string, col: 'food' | 'foods', o: T) => setDoc(doc(db, 'users', uid, col, o.id), clean(o));
+export const delFood = (uid: string, col: 'food' | 'foods', id: string) => deleteDoc(doc(db, 'users', uid, col, id));
+export function subscribeFood(uid: string, sinceDay: string, onEntries: Listener, onSaved: Listener) {
+  const a = onSnapshot(query(collection(db, 'users', uid, 'food'), where('day', '>=', sinceDay)), (s) => onEntries(toMap(s.docs)), () => {});
+  const b = onSnapshot(query(collection(db, 'users', uid, 'foods'), orderBy('name'), limit(200)), (s) => onSaved(toMap(s.docs)), () => {});
+  return () => { a(); b(); };
+}
+
+/** Looks a barcode up in the free Open Food Facts database. */
+export async function lookupBarcode(code: string) {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_size`, {
+    headers: { 'User-Agent': 'QuestDrop/1.0 (Android app)' },
+  });
+  const j = await r.json();
+  if (j.status !== 1 || !j.product) return null;
+  const p = j.product, n = p.nutriments || {};
+  const perServing = n['energy-kcal_serving'] != null;
+  const get = (k: string) => Math.round(Number(perServing ? n[`${k}_serving`] : n[`${k}_100g`]) || 0);
+  return {
+    name: [p.brands?.split(',')[0], p.product_name].filter(Boolean).join(' ') || 'Scanned food',
+    basis: perServing ? `per serving${p.serving_size ? ' (' + p.serving_size + ')' : ''}` : 'per 100 g',
+    calories: get('energy-kcal'), protein: get('proteins'), carbs: get('carbohydrates'), fat: get('fat'),
+  };
 }
 
 /* ---------- push notifications via Expo's push service (no server needed) ---------- */
 export async function sendPush(tokens: (string | null | undefined)[], title: string, body: string) {
-  const to = tokens.filter((t): t is string => !!t && t.startsWith('ExponentPushToken'));
+  const to = [...new Set(tokens.filter((t): t is string => !!t && t.startsWith('ExponentPushToken')))];
   if (!to.length) return;
   try {
     await fetch('https://exp.host/--/api/v2/push/send', {
@@ -122,7 +209,7 @@ export async function sendPush(tokens: (string | null | undefined)[], title: str
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify(to.map((t) => ({ to: t, title, body, sound: 'default', channelId: 'quests' }))),
     });
-  } catch {
-    // Notifications are best-effort.
-  }
+  } catch { /* best effort */ }
 }
+
+export { getDocs };

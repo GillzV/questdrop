@@ -1,44 +1,61 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import * as api from './api';
-import type { GroupMeta, LatLng, Member, Profile, Quest, Reward } from './types';
+import * as tracking from './tracking';
+import { uploadVideo, PickedVideo } from './photo';
+import type {
+  Checklist, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, Trip, Visit, Workout,
+} from './types';
 import { kindOf } from './kinds';
 
 type Toast = { text: string; at: number } | null;
+type Map_<T> = Record<string, T>;
+
+export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 type Store = {
-  ready: boolean;
-  error: string | null;
-  uid: string | null;
-  profile: Profile | null;
-  code: string | null;
-  meta: GroupMeta | null;
-  members: Record<string, Member>;
-  quests: Record<string, Quest>;
-  rewards: Record<string, Reward>;
-  myLoc: LatLng | null;
-  toast: Toast;
+  ready: boolean; error: string | null; uid: string | null; profile: Profile | null;
+  code: string | null; meta: GroupMeta | null;
+  members: Map_<Member>; quests: Map_<Quest>; rewards: Map_<Reward>; places: Map_<Place>;
+  lists: Map_<Checklist>; workouts: Map_<Workout>; trips: Map_<Trip>; visits: Map_<Visit>; live: Map_<Live>;
+  food: Map_<FoodEntry>; savedFoods: Map_<SavedFood>;
+  myLoc: LatLng | null; tracking: boolean; seenAt: number; toast: Toast;
   showToast: (t: string) => void;
   name: (id: string | null | undefined) => string;
-  saveProfile: (p: Omit<Profile, 'groups' | 'last'>) => Promise<void>;
+  saveProfile: (p: Partial<Profile>) => Promise<void>;
   createGroup: (name: string) => Promise<string>;
-  joinGroup: (code: string) => Promise<string | null>; // returns error text
-  switchGroup: (code: string) => Promise<void>;
+  createInvite: () => Promise<Invite | null>;
+  joinGroup: (code: string) => Promise<string | null>;
+  switchGroup: (gid: string) => Promise<void>;
   leaveGroup: () => Promise<void>;
   removeMember: (id: string) => Promise<void>;
   saveMe: (patch: Partial<Member>) => Promise<void>;
+  markSeen: () => void;
   addQuest: (q: Quest, rewardText?: string) => Promise<void>;
   updateQuest: (q: Quest) => Promise<void>;
-  deleteQuest: (id: string) => Promise<void>;
-  submitProof: (q: Quest, img: string, note: string) => Promise<void>;
+  deleteQuests: (ids: string[]) => Promise<number>;
+  submitProof: (q: Quest, img: string, video: PickedVideo | null, note: string) => Promise<void>;
   review: (q: Quest, ok: boolean, note?: string) => Promise<void>;
   addReward: (r: Reward) => Promise<void>;
   claimReward: (r: Reward) => Promise<void>;
-  deleteReward: (id: string) => Promise<void>;
+  deliverReward: (r: Reward, img: string, video: PickedVideo | null, note: string) => Promise<void>;
+  deleteRewards: (ids: string[]) => Promise<void>;
+  savePlace: (p: Place) => Promise<void>;
+  deletePlace: (id: string) => Promise<void>;
+  joinPlace: (id: string, join: boolean) => Promise<void>;
+  saveList: (l: Checklist) => Promise<void>;
+  deleteList: (id: string) => Promise<void>;
+  saveWorkout: (w: Workout) => Promise<void>;
+  deleteWorkout: (id: string) => Promise<void>;
+  addFood: (f: FoodEntry, save?: boolean) => Promise<void>;
+  deleteFood: (id: string) => Promise<void>;
+  deleteSavedFood: (id: string) => Promise<void>;
+  setSharing: (on: boolean) => Promise<string | null>;
 };
 
 const Ctx = createContext<Store>(null as unknown as Store);
@@ -65,6 +82,15 @@ async function getPushToken(): Promise<string | null> {
   }
 }
 
+/** People who completed (and got approved for) every quest a reward needs. */
+export function rewardCompleters(r: Reward, quests: Map_<Quest>) {
+  const qs = r.quests.map((id) => quests[id]).filter(Boolean);
+  if (!qs.length || qs.some((q) => q.status !== 'done')) return [];
+  const sets = qs.map((q) => q.proof?.by).filter(Boolean) as string[];
+  return [...new Set(sets)];
+}
+export const rewardStatus = (r: Reward) => r.status || (r.claimed ? 'claimed' : 'open');
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,39 +98,50 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [meta, setMeta] = useState<GroupMeta | null>(null);
-  const [members, setMembers] = useState<Record<string, Member>>({});
-  const [quests, setQuests] = useState<Record<string, Quest>>({});
-  const [rewards, setRewards] = useState<Record<string, Reward>>({});
+  const [members, setMembers] = useState<Map_<Member>>({});
+  const [quests, setQuests] = useState<Map_<Quest>>({});
+  const [rewards, setRewards] = useState<Map_<Reward>>({});
+  const [places, setPlaces] = useState<Map_<Place>>({});
+  const [pubLists, setPubLists] = useState<Map_<Checklist>>({});
+  const [myLists, setMyLists] = useState<Map_<Checklist>>({});
+  const [workouts, setWorkouts] = useState<Map_<Workout>>({});
+  const [trips, setTrips] = useState<Map_<Trip>>({});
+  const [visits, setVisits] = useState<Map_<Visit>>({});
+  const [live, setLive] = useState<Map_<Live>>({});
+  const [food, setFood] = useState<Map_<FoodEntry>>({});
+  const [savedFoods, setSavedFoods] = useState<Map_<SavedFood>>({});
   const [myLoc, setMyLoc] = useState<LatLng | null>(null);
+  const [isTracking, setIsTracking] = useState(false);
+  const [seenAt, setSeenAt] = useState(Date.now());
   const [toast, setToast] = useState<Toast>(null);
   const unsub = useRef<null | (() => void)>(null);
   const pushToken = useRef<string | null>(null);
+  const migrated = useRef(false);
 
   const showToast = useCallback((text: string) => setToast({ text, at: Date.now() }), []);
   const fail = useCallback(() => showToast('Couldn’t save — check your connection'), [showToast]);
+  const lists = useMemo(() => ({ ...pubLists, ...myLists }), [pubLists, myLists]);
 
+  const clearGroup = () => {
+    setMeta(null); setMembers({}); setQuests({}); setRewards({}); setPlaces({}); setPubLists({}); setMyLists({});
+    setWorkouts({}); setTrips({}); setVisits({}); setLive({});
+  };
   const stopGroup = useCallback(() => {
-    unsub.current?.();
-    unsub.current = null;
-    setCode(null); setMeta(null); setMembers({}); setQuests({}); setRewards({});
+    unsub.current?.(); unsub.current = null; setCode(null); clearGroup();
   }, []);
 
-  const startGroup = useCallback((c: string, me: string) => {
+  const startGroup = useCallback((gid: string, me: string) => {
     unsub.current?.();
-    setCode(c); setMeta(null); setMembers({}); setQuests({}); setRewards({});
-    unsub.current = api.subscribeGroup(
-      c,
-      (d) => {
-        if (d.meta !== undefined) {
-          if (d.meta && d.meta.banned?.includes(me)) { stopGroup(); showToast('You were removed from this group'); return; }
-          setMeta(d.meta);
-        }
-        if (d.members) setMembers(d.members);
-        if (d.quests) setQuests(d.quests);
-        if (d.rewards) setRewards(d.rewards);
+    setCode(gid); clearGroup(); migrated.current = false;
+    AsyncStorage.getItem('qd.seen.' + gid).then((v) => setSeenAt(v ? Number(v) : 0)).catch(() => {});
+    unsub.current = api.subscribeGroup(gid, me, {
+      meta: (m) => {
+        if (m && m.banned?.includes(me)) { stopGroup(); showToast('You were removed from this group'); return; }
+        setMeta(m);
       },
-      () => { stopGroup(); showToast('You no longer have access to that group'); },
-    );
+      members: setMembers, quests: setQuests, rewards: setRewards, places: setPlaces, lists: setPubLists, myLists: setMyLists,
+      workouts: setWorkouts, trips: setTrips, visits: setVisits, live: setLive,
+    }, () => { stopGroup(); showToast('You no longer have access to that group'); });
   }, [showToast, stopGroup]);
 
   // Boot: sign in, load profile, reopen last group.
@@ -115,19 +152,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setUid(id);
         const p = await api.getProfile(id);
         setProfile(p);
-        if (p?.last) {
-          const m = await api.findGroup(p.last).catch(() => null);
-          if (m && !m.banned?.includes(id)) startGroup(p.last, id);
-        }
-      } catch (e) {
-        setError('Can’t reach the server. Check your internet and the Firebase setup in src/firebaseConfig.ts.');
+        if (p?.last && (await api.isMember(p.last, id))) startGroup(p.last, id);
+        setIsTracking(await tracking.isTracking());
+      } catch {
+        setError('Can’t reach the server. Check your internet connection.');
       }
       setReady(true);
     })();
     return () => unsub.current?.();
   }, [startGroup]);
 
-  // GPS for real distances.
+  // Food log (private).
+  useEffect(() => {
+    if (!uid) return;
+    const since = new Date(); since.setDate(since.getDate() - 30);
+    return api.subscribeFood(uid, today(since), setFood, setSavedFoods);
+  }, [uid]);
+
+  // GPS while the app is open (for distances).
   useEffect(() => {
     let sub: Location.LocationSubscription | null = null;
     (async () => {
@@ -139,7 +181,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => sub?.remove();
   }, []);
 
-  // Register this phone for push once we're in a group.
+  // Keep the background tracker pointed at the current group and its places.
+  useEffect(() => {
+    if (!uid || !code) return;
+    tracking.setTrackConfig({ uid, gid: code, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) }).catch(() => {});
+  }, [uid, code, places]);
+
+  // Register for push once in a group.
   useEffect(() => {
     if (!code || !uid || !members[uid]) return;
     (async () => {
@@ -148,6 +196,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (t && members[uid].pushToken !== t) api.saveMember(code, { ...members[uid], pushToken: t }).catch(() => {});
     })();
   }, [code, uid, members]);
+
+  // One-time move of the old single "house" into Places.
+  useEffect(() => {
+    if (!code || !uid || migrated.current) return;
+    const me = members[uid];
+    if (!me) return;
+    migrated.current = true;
+    if (!me.house) return;
+    const pid = 'home-' + uid;
+    const p: Place = { id: pid, name: 'Home', kind: 'home', latitude: me.house.latitude, longitude: me.house.longitude, border: me.house.border, rooms: me.house.rooms || [], members: [uid], createdBy: uid, created: Date.now() };
+    (async () => {
+      await api.put(code, 'places', p);
+      for (const q of Object.values(quests)) if (q.houseOf === uid) await api.put(code, 'quests', { ...q, houseOf: pid }).catch(() => {});
+      await api.saveMember(code, { ...me, house: null });
+    })().catch(() => { migrated.current = false; });
+  }, [code, uid, members, quests]);
 
   const name = useCallback((id: string | null | undefined) => {
     if (!id) return 'Someone';
@@ -159,53 +223,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const tokensFor = useCallback((ids: string[]) => ids.filter((i) => i !== uid).map((i) => members[i]?.pushToken), [members, uid]);
   const everyoneElse = useCallback(() => Object.keys(members).filter((i) => i !== uid), [members, uid]);
 
-  const rememberGroup = useCallback(async (c: string, gname: string, p: Profile) => {
-    const groups = [{ code: c, name: gname }, ...p.groups.filter((g) => g.code !== c)].slice(0, 12);
-    const np = { ...p, groups, last: c };
-    setProfile(np);
-    await api.saveProfile(uid!, np).catch(() => {});
-  }, [uid]);
+  const saveProfileRaw = useCallback(async (np: Profile) => { setProfile(np); await api.saveProfile(uid!, np); }, [uid]);
+  const rememberGroup = useCallback(async (gid: string, gname: string, p: Profile) => {
+    const groups = [{ code: gid, name: gname }, ...(p.groups || []).filter((g) => g.code !== gid)].slice(0, 12);
+    await saveProfileRaw({ ...p, groups, last: gid }).catch(() => {});
+  }, [saveProfileRaw]);
 
   const newMember = useCallback((p: Profile): Member => ({
-    id: uid!, name: p.name, color: p.color, photo: p.photo, house: null, pushToken: pushToken.current, joined: Date.now(),
+    id: uid!, name: p.name, color: p.color, photo: p.photo, house: null, pushToken: pushToken.current, joined: Date.now(), invite: null,
   }), [uid]);
 
   const value: Store = useMemo(() => ({
-    ready, error, uid, profile, code, meta, members, quests, rewards, myLoc, toast, showToast, name,
+    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods,
+    myLoc, tracking: isTracking, seenAt, toast, showToast, name,
 
     async saveProfile(p) {
-      const np: Profile = { groups: [], last: null, ...profile, ...p };
-      setProfile(np);
-      await api.saveProfile(uid!, np);
-      if (code && members[uid!]) await api.saveMember(code, { ...members[uid!], name: p.name, color: p.color, photo: p.photo }).catch(fail);
+      const np: Profile = { name: '', color: '#f49ac1', photo: '', groups: [], last: null, ...profile, ...p };
+      await saveProfileRaw(np);
+      if (code && members[uid!] && (p.name !== undefined || p.color !== undefined || p.photo !== undefined)) {
+        await api.saveMember(code, { ...members[uid!], name: np.name, color: np.color, photo: np.photo }).catch(fail);
+      }
     },
 
     async createGroup(gname) {
-      const c = await api.createGroup(gname, newMember(profile!));
-      await rememberGroup(c, gname, profile!);
-      startGroup(c, uid!);
-      return c;
+      const gid = await api.createGroup(gname, newMember(profile!));
+      await rememberGroup(gid, gname, profile!);
+      startGroup(gid, uid!);
+      return gid;
+    },
+
+    async createInvite() {
+      if (!code || !meta) return null;
+      try { return await api.createInvite(code, meta.name, uid!); } catch { showToast('Couldn’t make a code. Try again.'); return null; }
     },
 
     async joinGroup(raw) {
       const c = api.normalizeCode(raw);
       if (c.length !== 6) return 'Enter all 6 characters.';
-      const m = await api.findGroup(c).catch(() => null);
-      if (!m) return 'No group with that code. Check it and try again.';
-      if (m.banned?.includes(uid!)) return 'You were removed from this group.';
-      try { await api.joinGroup(c, newMember(profile!)); } catch { return 'Couldn’t join. Try again.'; }
-      await rememberGroup(c, m.name, profile!);
-      startGroup(c, uid!);
-      api.sendPush(Object.values(members).map((x) => x.pushToken), 'New member', `${profile!.name} joined ${m.name}`);
+      const inv = await api.getInvite(c).catch(() => null);
+      if (!inv) return 'That code doesn’t exist. Ask for a new one.';
+      if (inv.expiresAt < Date.now()) return 'That code expired (codes last 5 minutes). Ask for a new one.';
+      try { await api.joinWithInvite(inv, newMember(profile!)); } catch { return 'Couldn’t join. You may have been removed, or the code just expired.'; }
+      await rememberGroup(inv.groupId, inv.groupName, profile!);
+      startGroup(inv.groupId, uid!);
       return null;
     },
 
-    async switchGroup(c) {
-      const m = await api.findGroup(c).catch(() => null);
-      if (!m || m.banned?.includes(uid!)) { showToast('That group isn’t available'); return; }
-      await api.joinGroup(c, newMember(profile!)).catch(() => {});
-      await rememberGroup(c, m.name, profile!);
-      startGroup(c, uid!);
+    async switchGroup(gid) {
+      if (!(await api.isMember(gid, uid!))) { showToast('You’re not in that group anymore'); return; }
+      const m = await api.getGroup(gid).catch(() => null);
+      await rememberGroup(gid, m?.name || 'Group', profile!);
+      startGroup(gid, uid!);
     },
 
     async leaveGroup() {
@@ -213,34 +281,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const c = code;
       stopGroup();
       await api.leaveGroup(c, uid!).catch(() => {});
-      const np = { ...profile!, groups: profile!.groups.filter((g) => g.code !== c), last: null };
-      setProfile(np);
-      await api.saveProfile(uid!, np).catch(() => {});
+      await saveProfileRaw({ ...profile!, groups: (profile!.groups || []).filter((g) => g.code !== c), last: null }).catch(() => {});
     },
 
     async removeMember(id) { if (code) await api.removeMember(code, id).catch(fail); },
+    async saveMe(patch) { if (code && members[uid!]) await api.saveMember(code, { ...members[uid!], ...patch }).catch(fail); },
 
-    async saveMe(patch) {
-      if (!code || !members[uid!]) return;
-      await api.saveMember(code, { ...members[uid!], ...patch }).catch(fail);
+    markSeen() {
+      const t = Date.now(); setSeenAt(t);
+      if (code) AsyncStorage.setItem('qd.seen.' + code, String(t)).catch(() => {});
     },
 
     async addQuest(q, rewardText) {
       if (!code) return;
-      await api.saveQuest(code, q).catch(fail);
-      if (rewardText) {
-        await api.saveReward(code, { id: api.rid(), text: rewardText, quests: [q.id], by: uid!, for: q.for, claimed: false, claimedBy: null, created: Date.now() }).catch(fail);
-      }
+      await api.put(code, 'quests', q).catch(fail);
+      if (rewardText) await api.put(code, 'rewards', { id: api.rid(), text: rewardText, quests: [q.id], by: uid!, for: q.for, claimed: false, claimedBy: null, status: 'open', created: Date.now() } as Reward).catch(fail);
       const to = q.for === 'any' ? everyoneElse() : [q.for];
       api.sendPush(tokensFor(to), 'New quest from ' + (profile?.name || 'someone'), q.title + (rewardText ? ' · Reward: ' + rewardText : ''));
     },
 
-    async updateQuest(q) { if (code) await api.saveQuest(code, q).catch(fail); },
-    async deleteQuest(id) { if (code) await api.deleteQuest(code, id).catch(fail); },
+    async updateQuest(q) { if (code) await api.put(code, 'quests', q).catch(fail); },
 
-    async submitProof(q, img, note) {
+    async deleteQuests(ids) {
+      if (!code) return 0;
+      const owner = meta?.owner === uid;
+      const ok = ids.filter((id) => quests[id] && (quests[id].by === uid || owner));
+      for (const id of ok) if (quests[id].proof?.video) api.deleteMedia(code, quests[id].proof!.video!).catch(() => {});
+      await api.delMany(code, 'quests', ok).catch(fail);
+      return ok.length;
+    },
+
+    async submitProof(q, img, video, note) {
       if (!code) return;
-      await api.saveQuest(code, { ...q, status: 'submitted', proof: { by: uid!, img, note, at: Date.now() }, denied: null }).catch(fail);
+      let vid: string | null = null;
+      if (video) vid = await uploadVideo(code, video, uid!);
+      await api.put(code, 'quests', { ...q, status: 'submitted', proof: { by: uid!, img, video: vid, note, at: Date.now() }, denied: null }).catch(fail);
       const to = q.by === uid ? everyoneElse() : [q.by];
       api.sendPush(tokensFor(to), `${profile?.name} finished a quest`, `${q.title} — tap to approve or deny`);
     },
@@ -248,30 +323,86 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async review(q, ok, note) {
       if (!code || !q.proof) return;
       const who = q.proof.by;
-      if (ok) await api.saveQuest(code, { ...q, status: 'done', reviewer: uid! }).catch(fail);
-      else await api.saveQuest(code, { ...q, status: 'open', proof: null, denied: { by: uid!, note: note || '', at: Date.now() } }).catch(fail);
-      api.sendPush(tokensFor([who]), ok ? 'Quest approved ✓' : 'Quest sent back', ok ? q.title : `${q.title}: ${note || 'try again'}`);
       if (ok) {
+        await api.put(code, 'quests', { ...q, status: 'done', reviewer: uid!, doneAt: Date.now() }).catch(fail);
+        api.sendPush(tokensFor([who]), 'Quest approved ✓', q.title);
+        api.sendPush(tokensFor(everyoneElse().filter((i) => i !== who)), 'Quest completed', `${name(who)} completed “${q.title}”`);
         Object.values(rewards).forEach((r) => {
-          if (r.claimed || !r.quests.includes(q.id)) return;
+          if (rewardStatus(r) !== 'open' || !r.quests.includes(q.id)) return;
           const all = r.quests.every((id) => id === q.id || quests[id]?.status === 'done');
-          if (all) api.sendPush(tokensFor(r.for === 'any' ? everyoneElse() : [r.for]), 'Reward unlocked 🎉', r.text);
+          if (all) api.sendPush(tokensFor([who]), 'Reward unlocked 🎉', `${r.text} — open Rewards to claim it`);
         });
+      } else {
+        if (q.proof.video) api.deleteMedia(code, q.proof.video).catch(() => {});
+        await api.put(code, 'quests', { ...q, status: 'open', proof: null, denied: { by: uid!, note: note || '', at: Date.now() } }).catch(fail);
+        api.sendPush(tokensFor([who]), 'Quest sent back', `${q.title}: ${note || 'try again'}`);
       }
     },
 
     async addReward(r) {
       if (!code) return;
-      await api.saveReward(code, r).catch(fail);
+      await api.put(code, 'rewards', { ...r, status: 'open' }).catch(fail);
       api.sendPush(tokensFor(r.for === 'any' ? everyoneElse() : [r.for]), 'New reward up for grabs', r.text);
     },
     async claimReward(r) {
       if (!code) return;
-      await api.saveReward(code, { ...r, claimed: true, claimedBy: uid! }).catch(fail);
-      api.sendPush(tokensFor([r.by]), `${profile?.name} claimed a reward`, r.text);
+      await api.put(code, 'rewards', { ...r, status: 'claimed', claimed: true, claimedBy: uid!, claimedAt: Date.now() }).catch(fail);
+      api.sendPush(tokensFor([r.by]), `${profile?.name} claimed a reward`, `${r.text} — mark it given when you’ve delivered it`);
     },
-    async deleteReward(id) { if (code) await api.deleteReward(code, id).catch(fail); },
-  }), [ready, error, uid, profile, code, meta, members, quests, rewards, myLoc, toast, showToast, name, fail, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse]);
+    async deliverReward(r, img, video, note) {
+      if (!code) return;
+      let vid: string | null = null;
+      if (video) vid = await uploadVideo(code, video, uid!);
+      await api.put(code, 'rewards', { ...r, status: 'delivered', delivery: { img, video: vid, note, at: Date.now() } }).catch(fail);
+      if (r.claimedBy) api.sendPush(tokensFor([r.claimedBy]), 'Reward delivered 🎁', r.text);
+    },
+    async deleteRewards(ids) {
+      if (!code) return;
+      for (const id of ids) {
+        const v = rewards[id]?.delivery?.video;
+        if (v) api.deleteMedia(code, v).catch(() => {});
+        await api.del(code, 'rewards', id).catch(fail);
+      }
+    },
+
+    async savePlace(p) { if (code) await api.put(code, 'places', p).catch(fail); },
+    async deletePlace(id) { if (code) await api.del(code, 'places', id).catch(fail); },
+    async joinPlace(id, join) {
+      if (!code) return;
+      await (join ? api.joinPlace(code, id, uid!) : api.leavePlace(code, id, uid!)).catch(fail);
+    },
+
+    async saveList(l) { if (code) await api.put(code, 'lists', l).catch(fail); },
+    async deleteList(id) { if (code) await api.del(code, 'lists', id).catch(fail); },
+
+    async saveWorkout(w) { if (code) await api.put(code, 'workouts', w).catch(fail); },
+    async deleteWorkout(id) { if (code) await api.del(code, 'workouts', id).catch(fail); },
+
+    async addFood(f, save) {
+      await api.putFood(uid!, 'food', f).catch(fail);
+      if (save) {
+        const s: SavedFood = { id: f.barcode || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || api.rid(), name: f.name, calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat, barcode: f.barcode };
+        await api.putFood(uid!, 'foods', s).catch(() => {});
+      }
+    },
+    async deleteFood(id) { await api.delFood(uid!, 'food', id).catch(fail); },
+    async deleteSavedFood(id) { await api.delFood(uid!, 'foods', id).catch(fail); },
+
+    async setSharing(on) {
+      if (!code) return 'Join a group first.';
+      if (on) {
+        const err = await tracking.startTracking({ uid: uid!, gid: code, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) });
+        if (err) return err;
+      } else {
+        await tracking.stopTracking();
+        await api.del(code, 'live', uid!).catch(() => {});
+      }
+      setIsTracking(on);
+      await saveProfileRaw({ ...profile!, shareLocation: on }).catch(() => {});
+      return null;
+    },
+  }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods,
+    myLoc, isTracking, seenAt, toast, showToast, name, fail, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -285,5 +416,16 @@ export function miles(a: LatLng | null | undefined, b: LatLng | null | undefined
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 export const fmtMi = (m: number | null) => (m == null ? '' : m < 10 ? m.toFixed(2) + ' mi' : Math.round(m) + ' mi');
-
 export function questIcon(q: Quest) { return kindOf(q.kind)[1]; }
+export const fmtTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export const fmtDay = (t: number) => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+/** Place id for a quest (handles quests made before houses became Places). */
+export function questPlaceId(q: Quest, places: Map_<Place>) {
+  if (!q.houseOf) return null;
+  if (places[q.houseOf]) return q.houseOf;
+  return places['home-' + q.houseOf] ? 'home-' + q.houseOf : q.houseOf;
+}
+export function myHomePlace(places: Map_<Place>, uid: string | null) {
+  const mine = Object.values(places).filter((p) => uid && p.members.includes(uid));
+  return mine.find((p) => p.kind === 'home') || mine[0] || null;
+}

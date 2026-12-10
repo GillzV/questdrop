@@ -473,9 +473,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async setTrollCode(c) { await saveProfileRaw({ ...profile!, trollCode: c }).catch(fail); },
     async setSharing(on) {
       if (!code) return 'Join a group first.';
+      setIsTracking(on); // optimistic so the switch doesn't snap back while permissions resolve
       if (on) {
         const err = await tracking.startTracking({ uid: uid!, gid: code, pausedUntil, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) });
-        if (err) return err;
+        if (err) { setIsTracking(false); return err; }
       } else {
         await tracking.stopTracking();
         await api.del(code, 'live', uid!).catch(() => {});

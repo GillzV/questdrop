@@ -35,6 +35,7 @@ export function SearchSheet({ visible, bounds, onClose, onPick }: {
 }) {
   const st = useStore();
   const [q, setQ] = useState('');
+  const [radius, setRadius] = useState(20);
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Poi[] | null>(null);
   const [err, setErr] = useState('');
@@ -46,9 +47,9 @@ export function SearchSheet({ visible, bounds, onClose, onPick }: {
       // Search a radius around you (or the map center), nearest first - not just the visible box.
       const [w, s_, e, n] = bounds;
       const center: [number, number] = st.myLoc ? [st.myLoc.longitude, st.myLoc.latitude] : [(w + e) / 2, (s_ + n) / 2];
-      const r = await searchPlaces(text.trim(), center, 20);
+      const r = await searchPlaces(text.trim(), center, radius);
       setRes(r);
-      if (!r.length) setErr('No "' + text.trim() + '" found within 20 miles. Try another name, or move the map.');
+      if (!r.length) setErr('No "' + text.trim() + '" found within ' + radius + ' miles. Try a bigger range or another name.');
     } catch { setErr('Search didn’t work — check your internet.'); }
     setBusy(false);
   };
@@ -61,6 +62,14 @@ export function SearchSheet({ visible, bounds, onClose, onPick }: {
       <View style={[s.row, { gap: 6, marginTop: 8 }]}>
         {['Starbucks', 'Walmart', 'Target', 'Costco', 'Gas station', 'Grocery', 'Gym', 'Pharmacy'].map((x) => (
           <Pressable key={x} style={s.chip} onPress={() => { setQ(x); go(x); }}><Text style={s.chipT}>{x}</Text></Pressable>
+        ))}
+      </View>
+      <Text style={[s.mut, { marginTop: 12, marginBottom: 4 }]}>Search range</Text>
+      <View style={[s.row, { gap: 6 }]}>
+        {[2, 5, 10, 20, 50].map((r) => (
+          <Pressable key={r} style={[s.chip, radius === r && s.chipOn]} onPress={() => { setRadius(r); if (res) go(); }}>
+            <Text style={s.chipT}>{r} mi</Text>
+          </Pressable>
         ))}
       </View>
       {busy ? <ActivityIndicator color={C.pink} style={{ marginTop: 14 }} /> : null}

@@ -172,10 +172,14 @@ export async function isTracking() {
 
 /** Asks for "Allow all the time" location and starts the background service. Returns an error message or null. */
 export async function startTracking(cfg: Cfg): Promise<string | null> {
-  const fg = await Location.requestForegroundPermissionsAsync();
-  if (!fg.granted) return 'Location permission is needed.';
-  const bg = await Location.requestBackgroundPermissionsAsync();
-  if (!bg.granted) return 'Choose “Allow all the time” for Location so drives and history work with the app closed.';
+  // Check what's already granted first. Re-requesting in the same session can return empty and
+  // make the toggle snap back off, so only prompt when we actually don't have permission yet.
+  let fg = await Location.getForegroundPermissionsAsync();
+  if (!fg.granted && fg.canAskAgain) fg = await Location.requestForegroundPermissionsAsync();
+  if (!fg.granted) return 'Location permission is needed. Turn it on for Quest Drop in your phone settings.';
+  let bg = await Location.getBackgroundPermissionsAsync();
+  if (!bg.granted && bg.canAskAgain) bg = await Location.requestBackgroundPermissionsAsync();
+  if (!bg.granted) return 'Choose “Allow all the time” for Location (in Settings → Quest Drop → Permissions) so it works with the app closed.';
   await setTrackConfig(cfg);
   // Write your location right away so the group sees you immediately (don't wait to move).
   try {

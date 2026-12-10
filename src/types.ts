@@ -54,6 +54,8 @@ export type Quest = {
   reviewer: string | null;
   doneAt?: number | null;
   spot?: string | null; // store/business the pin is at, e.g. Starbucks
+  list?: ChecklistItem[] | null; // optional checklist, e.g. a shopping list
+  image?: string | null; // optional attached photo (small data URI), e.g. a photo of a list
   created: number;
 };
 

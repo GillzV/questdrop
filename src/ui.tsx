@@ -181,3 +181,15 @@ const s2 = StyleSheet.create({
   stepIn: { height: 44, backgroundColor: C.nav, color: C.ink, textAlign: 'center', fontFamily: F.condB, fontSize: 20, borderWidth: 1, borderColor: C.line },
   card: { backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: C.pink, padding: 12, marginBottom: 10 },
 });
+
+/** Tap-to-enlarge image viewer. */
+export function Lightbox({ uri, onClose }: { uri: string | null; onClose: () => void }) {
+  return (
+    <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: '#000000ee', alignItems: 'center', justifyContent: 'center' }}>
+        {uri ? <Image source={{ uri }} style={{ width: '96%', height: '82%' }} resizeMode="contain" /> : null}
+        <Text style={{ color: '#fff', marginTop: 14, fontFamily: F.bodyB }}>Tap anywhere to close</Text>
+      </Pressable>
+    </Modal>
+  );
+}

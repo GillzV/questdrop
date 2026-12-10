@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { videoUri } from './photo';
-import { Avatar, Btn, Field, Label, s } from './ui';
+import { Avatar, Btn, Field, Label, Lightbox, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
 import { fmtMi, miles, questPlaceId, useStore } from './store';
@@ -54,7 +54,8 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
   const [denying, setDenying] = useState(false);
   const [why, setWhy] = useState('');
   const [sure, setSure] = useState(false);
-  useEffect(() => { setDenying(false); setWhy(''); setSure(false); }, [id]);
+  const [viewImg, setViewImg] = useState<string | null>(null);
+  useEffect(() => { setDenying(false); setWhy(''); setSure(false); setViewImg(null); }, [id]);
   const q = id ? st.quests[id] : null;
   if (!q) return null;
   const by = st.members[q.by];
@@ -73,10 +74,30 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
         </View>
         <Text style={cs.apr}><Text style={{ color: C.pink }}>+♥ </Text>{q.by === st.uid ? 'You' : by?.name || 'Someone'} will appreciate this</Text>
         {q.details ? <Text style={cs.det}>{q.details}</Text> : null}
+        {q.image && q.image.startsWith('data:image') ? (
+          <Pressable onPress={() => setViewImg(q.image!)}>
+            <Image source={{ uri: q.image }} style={{ width: '100%', height: 200, marginBottom: 8 }} resizeMode="cover" />
+            <Text style={[s.mut, { marginTop: -6, marginBottom: 8 }]}>Tap to enlarge</Text>
+          </Pressable>
+        ) : null}
+        {q.list && q.list.length ? (
+          <View style={{ marginBottom: 8 }}>
+            {q.list.map((it) => (
+              <Pressable key={it.id} onPress={() => st.updateQuest({ ...q, list: q.list!.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x)) })}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+                <View style={{ width: 26, height: 26, borderWidth: 2, borderColor: C.pink, backgroundColor: it.done ? C.pink : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+                  {it.done ? <Icon name="check" size={16} color={C.deep} stroke={3} /> : null}
+                </View>
+                <Text style={[s.body, it.done && { color: C.mut, textDecorationLine: 'line-through' }]}>{it.text}</Text>
+              </Pressable>
+            ))}
+            <Text style={s.mut}>{q.list.filter((x) => x.done).length}/{q.list.length} checked</Text>
+          </View>
+        ) : null}
         {q.denied && q.status === 'open' ? <Text style={cs.note}>Denied by {st.name(q.denied.by)}: {q.denied.note || 'No reason given'}</Text> : null}
         {q.status !== 'open' && q.proof ? (
           <View style={cs.proof}>
-            {img ? <Image source={{ uri: img }} style={{ width: '100%', height: 220, marginBottom: 8 }} resizeMode="cover" /> : null}
+            {img ? <Pressable onPress={() => setViewImg(img)}><Image source={{ uri: img }} style={{ width: '100%', height: 220, marginBottom: 8 }} resizeMode="cover" /></Pressable> : null}
             {q.proof.video ? <VideoProof id={q.proof.video} /> : null}
             <Text style={s.body}><Text style={{ fontFamily: F.bodyB }}>{st.name(q.proof.by)}</Text> submitted{q.proof.note ? ': ' + q.proof.note : ''}</Text>
           </View>
@@ -114,6 +135,7 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
         </View>
       </ScrollView>
       <Btn title="✕" onPress={onClose} style={cs.x} small />
+      <Lightbox uri={viewImg} onClose={() => setViewImg(null)} />
     </View>
   );
 }

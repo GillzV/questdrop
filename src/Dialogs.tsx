@@ -8,7 +8,7 @@ import { useStore } from './store';
 import { KINDS, kindOf, ROOM_NAMES } from './kinds';
 import { pickPhoto, pickVideo, PickedVideo } from './photo';
 import { rid } from './api';
-import type { Invite, PlaceKind, Quest, Reward, Room, Where } from './types';
+import type { ChecklistItem, Invite, PlaceKind, Quest, Reward, Room, Where } from './types';
 
 /* ---------- profile ---------- */
 export function ProfileDialog({ visible, first, onClose }: { visible: boolean; first?: boolean; onClose: () => void }) {
@@ -207,16 +207,29 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
   const [placeId, setPlaceId] = useState<string>('');
   const [roomId, setRoomId] = useState<string | null>(null);
   const [reward, setReward] = useState('');
+  const [items, setItems] = useState<ChecklistItem[]>([]);
+  const [itemText, setItemText] = useState('');
+  const [image, setImage] = useState('');
   const [err, setErr] = useState('');
   useEffect(() => {
     if (!visible) return;
-    const k = kindOf(preset.kind || 'cardio');
-    setKind(k[0]);
-    setTitle(preset.spot ? (k[0] === 'errand' ? `Go to ${preset.spot}` : `${k[2]} — ${preset.spot}`).slice(0, 48) : k[2]);
-    setDetails(k[3]); setFor(others[0]?.id || 'any');
+    // Start blank so there's nothing to delete. A preset (store pin / room) or a kind chip fills it.
+    if (preset.spot) {
+      const k = kindOf(preset.kind || 'errand');
+      setKind(k[0]); setTitle((k[0] === 'errand' ? `Go to ${preset.spot}` : `${k[2]} — ${preset.spot}`).slice(0, 48)); setDetails('');
+    } else { setKind('errand'); setTitle(''); setDetails(''); }
+    setFor(others[0]?.id || 'any');
     setWhere(preset.where || 'map'); setPlaceId(preset.houseOf || places[0]?.id || '');
-    setRoomId(preset.roomId ?? null); setReward(''); setErr('');
+    setRoomId(preset.roomId ?? null); setReward(''); setItems([]); setItemText(''); setImage(''); setErr('');
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addItem = () => {
+    const parts = itemText.split(/\n|,/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return;
+    setItems([...items, ...parts.map((t) => ({ id: rid(), text: t, done: false, by: st.uid! }))]);
+    setItemText('');
+  };
+  const addImage = async (camera: boolean) => { const p = await pickPhoto(camera, 1000, 0.55); if (p) setImage(p); };
 
   const rooms = st.places[placeId]?.rooms || [];
   const go = () => {
@@ -228,6 +241,7 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
       longitude: where === 'map' && preset.longitude != null ? preset.longitude : null,
       spot: where === 'map' ? preset.spot || null : null,
       houseOf: where === 'house' ? placeId : null, roomId: where === 'house' ? roomId : null,
+      list: items.length ? items : null, image: image || null,
       by: st.uid!, for: forId, status: 'open', proof: null, denied: null, reviewer: null, doneAt: null, created: Date.now(),
     };
     onPlace(q, reward.trim());
@@ -236,12 +250,37 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
   return (
     <Sheet visible={visible} onClose={onClose} eyebrow="Quest drop" title="New quest" lead={preset.spot ? `At ${preset.spot}` : 'Write the mission, drop a pin, and share it.'}>
       <Label>Quest</Label>
-      <Field value={title} onChangeText={setTitle} maxLength={48} />
+      <Field value={title} onChangeText={setTitle} maxLength={48} placeholder="What needs doing?" />
       <View style={[s.row, { marginTop: 8, gap: 6 }]}>
         {KINDS.map((k) => <Chip key={k[0]} label={k[2]} icon={k[1]} on={kind === k[0]} onPress={() => { setKind(k[0]); setTitle(k[2]); setDetails(k[3]); }} />)}
       </View>
-      <Label>Quest details</Label>
-      <Field value={details} onChangeText={setDetails} multiline maxLength={240} />
+      <Label hint="optional">Quest details</Label>
+      <Field value={details} onChangeText={setDetails} multiline maxLength={240} placeholder="Any extra info" />
+
+      <Label hint="optional">Checklist</Label>
+      {items.map((it) => (
+        <View key={it.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.nav, padding: 8, marginBottom: 4 }}>
+          <Text style={[s.body, { flex: 1 }]}>• {it.text}</Text>
+          <Pressable onPress={() => setItems(items.filter((x) => x.id !== it.id))} hitSlop={8} style={{ padding: 4 }}><Icon name="close" size={14} color={C.mut} /></Pressable>
+        </View>
+      ))}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Field value={itemText} onChangeText={setItemText} onSubmitEditing={addItem} blurOnSubmit={false} returnKeyType="done" placeholder="Add item (e.g. milk, eggs)" style={{ flex: 1 }} />
+        <Btn title="Add" onPress={addItem} />
+      </View>
+
+      <Label hint="optional">Photo (e.g. a shopping list)</Label>
+      {image ? (
+        <View>
+          <Image source={{ uri: image }} style={{ width: '100%', height: 180 }} resizeMode="cover" />
+          <Btn title="Remove photo" kind="bad" small style={{ marginTop: 6 }} onPress={() => setImage('')} />
+        </View>
+      ) : (
+        <View style={s.row}>
+          <Btn title="Take photo" style={{ flex: 1 }} onPress={() => addImage(true)} />
+          <Btn title="Choose photo" style={{ flex: 1 }} onPress={() => addImage(false)} />
+        </View>
+      )}
       <Label>Who’s it for?</Label>
       <View style={[s.row, { gap: 6 }]}>
         {others.map((m) => <Chip key={m.id} label={m.name} on={forId === m.id} onPress={() => setFor(m.id)} />)}

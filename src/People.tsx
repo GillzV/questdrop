@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { Marker } from '@maplibre/maplibre-react-native';
 import { Avatar, Btn, Sheet, s } from './ui';
 import { C, F } from './theme';
@@ -115,5 +115,32 @@ export function PeopleList({ cluster, onPick, onClose }: { cluster: Cluster | nu
         </Pressable>
       ))}
     </Sheet>
+  );
+}
+
+/** Row of everyone's faces under the top bar. Tap to fly to them; tap again for details. */
+export function PeopleStrip({ people, selected, onTap }: { people: Person[]; selected: string | null; onTap: (id: string) => void }) {
+  const st = useStore();
+  const members = Object.values(st.members).sort((a, b) => (a.id === st.uid ? -1 : b.id === st.uid ? 1 : a.name.localeCompare(b.name)));
+  if (members.length < 1) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
+      {members.map((m) => {
+        const p = people.find((x) => x.id === m.id);
+        const place = p ? placeAt(p.lat, p.lng, st.places) : null;
+        const status = !p ? 'Not sharing' : p.driving ? `${p.mph} mph` : place ? place.name : ago(p.at);
+        const on = selected === m.id;
+        return (
+          <Pressable key={m.id} onPress={() => onTap(m.id)} accessibilityLabel={`Find ${m.name}`}
+            style={{ alignItems: 'center', width: 70, paddingVertical: 6, backgroundColor: on ? C.pink : C.nav, opacity: p ? 1 : 0.55, elevation: 6 }}>
+            <View style={{ borderRadius: 24, borderWidth: 2, borderColor: on ? C.deep : m.color || C.pink, padding: 1 }}>
+              <Avatar color={m.color} photo={m.photo} name={m.name} size={38} />
+            </View>
+            <Text numberOfLines={1} style={{ fontFamily: F.condB, fontSize: 13, color: on ? C.deep : C.ink, marginTop: 2 }}>{m.id === st.uid ? 'ME' : m.name.toUpperCase()}</Text>
+            <Text numberOfLines={1} style={{ fontFamily: F.body, fontSize: 11, color: on ? C.deep : C.mut }}>{status}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }

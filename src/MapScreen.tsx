@@ -19,7 +19,7 @@ import { DrivesScreen } from './DrivesScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { BoardsScreen } from './BoardsScreen';
 import { rid } from './api';
-import { ClusterPin, Cluster, clusterPeople, PeopleList, Person, PersonSheet } from './People';
+import { ClusterPin, Cluster, clusterPeople, PeopleList, PeopleStrip, Person, PersonSheet } from './People';
 import { Poi, PoiSheet, SearchSheet } from './Poi';
 import { kindForPoi } from './kinds';
 import type { LatLng, Place, PlaceKind, Quest, Reward } from './types';
@@ -86,6 +86,7 @@ export function MapScreen() {
   const [person, setPerson] = useState<Person | null>(null);
   const [crowd, setCrowd] = useState<Cluster | null>(null);
   const [historyWho, setHistoryWho] = useState<string | null>(null);
+  const [found, setFound] = useState<string | null>(null);
   const centered = useRef(false);
   const me = st.members[st.uid || ''];
   const home = myHomePlace(st.places, st.uid);
@@ -191,6 +192,7 @@ export function MapScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} logo={false} compass={false}
         attributionPosition={{ bottom: ins.bottom + 78, left: 8 }} ref={mapRef} onPress={(e) => onMapPress(e.nativeEvent.lngLat, e.nativeEvent.point)}
+        onRegionWillChange={(e) => { if (e.nativeEvent.userInteraction && found) setFound(null); }}
         onRegionDidChange={(e) => { const z = Math.round(e.nativeEvent.zoom * 2) / 2; if (z !== zoom) setZoom(z); setBounds(e.nativeEvent.bounds); }}>
         <Camera ref={cam} initialViewState={{ center: [-98.35, 39.5], zoom: 3 }} />
         <GeoJSONSource id="borders" data={borders}>
@@ -227,6 +229,19 @@ export function MapScreen() {
           <Avatar color={me?.color || st.profile?.color} photo={me?.photo || st.profile?.photo} name={me?.name || st.profile?.name} size={46} />
         </Pressable>
       </View>
+
+      {!mode && !placeOpen && !hub ? (
+        <View style={{ position: 'absolute', left: 0, right: 0, top: ins.top + 72, zIndex: 19 }}>
+          <PeopleStrip people={people} selected={found} onTap={(id) => {
+            const p = people.find((x) => x.id === id);
+            if (!p) { st.showToast(`${st.members[id]?.name || 'They'} aren’t sharing location`); return; }
+            setTab(null); setCard(null);
+            if (found === id) { setPerson(p); return; } // second tap: details
+            setFound(id);
+            cam.current?.flyTo({ center: [p.lng, p.lat], zoom: Math.max(zoom, 18.5), duration: 700 });
+          }} />
+        </View>
+      ) : null}
 
       {mode ? (
         <View style={[ms.banner, { top: ins.top + 82 }]}>

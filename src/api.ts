@@ -146,16 +146,28 @@ export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMe
   return () => offs.forEach((f) => f());
 }
 
-/** Deletes your own drives and visits. Saved ones are kept unless includeSaved. olderThan = cutoff time (ms), or 0 for all. */
-export async function deleteMyHistory(gid: string, uid: string, olderThan: number, includeSaved = false) {
+/** Deletes your own drives and visits in a time range (ms). Saved ones are kept unless includeSaved. */
+export async function deleteMyHistory(gid: string, uid: string, opts: { from?: number; to?: number; includeSaved?: boolean }) {
+  const from = opts.from ?? 0, to = opts.to ?? Number.MAX_SAFE_INTEGER;
   let n = 0;
   for (const [col, tField] of [['trips', 'startAt'], ['visits', 'arrivedAt']] as const) {
     const snap = await getDocs(query(collection(db, 'groups', gid, col), where('by', '==', uid)));
-    const ids = snap.docs.map((d) => d.data()).filter((d: any) => (includeSaved || !d.saved) && (!olderThan || d[tField] < olderThan)).map((d: any) => d.id as string);
+    const ids = snap.docs.map((d) => d.data())
+      .filter((d: any) => (opts.includeSaved || !d.saved) && d[tField] >= from && d[tField] < to)
+      .map((d: any) => d.id as string);
     await delMany(gid, col, ids);
     n += ids.length;
   }
   return n;
+}
+
+/** Searches stores and places near the map view (free OpenStreetMap Nominatim search). */
+export async function searchPlaces(q: string, bounds: [number, number, number, number]) {
+  const [w, s, e, n] = bounds;
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15&q=${encodeURIComponent(q)}&viewbox=${w},${n},${e},${s}&bounded=1`;
+  const r = await fetch(url, { headers: { 'User-Agent': 'QuestDrop/1.1 (Android app; personal use)', 'Accept-Language': 'en' } });
+  const j = (await r.json()) as { lat: string; lon: string; name: string; display_name: string; category: string; type: string }[];
+  return j.map((x) => ({ name: x.name || x.display_name.split(',')[0], address: x.display_name.split(',').slice(1, 3).join(',').trim(), lat: Number(x.lat), lng: Number(x.lon), cls: x.category, subclass: x.type }));
 }
 
 /* ---------- media (photos/videos) stored in Firestore chunks: free, no paid Storage needed ---------- */

@@ -12,7 +12,8 @@ export function whereText(q: Quest, st: ReturnType<typeof useStore>) {
   if (q.where === 'map') {
     const home = Object.values(st.places).find((p) => p.members.includes(st.uid || ''));
     const d = miles(st.myLoc || home || null, q.latitude != null ? { latitude: q.latitude, longitude: q.longitude! } : null);
-    return d != null ? fmtMi(d) + ' away' : 'On the map';
+    const dist = d != null ? fmtMi(d) + ' away' : 'On the map';
+    return q.spot ? `${q.spot} · ${dist}` : dist;
   }
   if (q.where === 'house') {
     const p = st.places[questPlaceId(q, st.places) || ''];

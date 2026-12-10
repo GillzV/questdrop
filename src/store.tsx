@@ -61,6 +61,7 @@ type Store = {
   saveHistory: (col: 'trips' | 'visits', id: string, name: string | null) => Promise<void>; // null name = unsave
   deleteHistory: (col: 'trips' | 'visits', id: string) => Promise<void>;
   wipeHistory: (includeSaved: boolean) => Promise<number>;
+  wipeRange: (from: number, to: number, includeSaved: boolean) => Promise<number>;
   labelSpot: (lat: number, lng: number, name: string, kind: Place['kind']) => Promise<void>;
 };
 
@@ -206,7 +207,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       const last = Number((await AsyncStorage.getItem(key)) || 0);
       if (Date.now() - last < 864e5) return;
-      await api.deleteMyHistory(code, uid, Date.now() - api.HISTORY_DAYS * 864e5);
+      await api.deleteMyHistory(code, uid, { to: Date.now() - api.HISTORY_DAYS * 864e5 });
       await AsyncStorage.setItem(key, String(Date.now()));
     })().catch(() => {});
   }, [uid, code]);
@@ -440,7 +441,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async deleteHistory(col, id) { if (code) await api.del(code, col, id).catch(fail); },
     async wipeHistory(includeSaved) {
       if (!code) return 0;
-      try { return await api.deleteMyHistory(code, uid!, 0, includeSaved); } catch { fail(); return 0; }
+      try { return await api.deleteMyHistory(code, uid!, { includeSaved }); } catch { fail(); return 0; }
+    },
+    async wipeRange(from, to, includeSaved) {
+      if (!code) return 0;
+      try { return await api.deleteMyHistory(code, uid!, { from, to, includeSaved }); } catch { fail(); return 0; }
     },
     async labelSpot(lat, lng, nm, kind) {
       if (!code) return;

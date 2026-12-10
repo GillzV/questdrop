@@ -12,7 +12,22 @@ export const KINDS: [string, string, string, string][] = [
   ['cleaning', 'shirt', 'Pick up dry cleaning', 'Pleaseeeeeee'],
   ['chore', 'broom', 'Clean the kitchen', 'Dishes, counters, floor.'],
   ['furniture', 'house', 'Build furniture', 'This apartment isn’t going to furnish itself.'],
+  ['errand', 'pin', 'Run an errand', ''],
 ];
+
+/** Best quest type for a store/business category from the map. */
+export function kindForPoi(cls: string, subclass: string) {
+  const c = `${cls} ${subclass}`;
+  if (/cafe|coffee/.test(c)) return 'coffee';
+  if (/fast_food|restaurant|bar|beer|ice_cream|food/.test(c)) return 'dinner';
+  if (/grocery|supermarket|convenience|greengrocer|bakery/.test(c)) return 'groceries';
+  if (/florist|garden/.test(c)) return 'flowers';
+  if (/laundry|dry_clean/.test(c)) return 'cleaning';
+  if (/fitness|gym|sports|swimming|stadium/.test(c)) return 'workout';
+  if (/park/.test(c)) return 'walk';
+  if (/furniture|hardware|doityourself/.test(c)) return 'furniture';
+  return 'errand';
+}
 export const kindOf = (k: string) => KINDS.find((x) => x[0] === k) || KINDS[0];
 
 export const ROOM_NAMES = ['Kitchen', 'Living room', 'Bedroom', 'Bathroom', 'Laundry', 'Garage', 'Office', 'Yard'];

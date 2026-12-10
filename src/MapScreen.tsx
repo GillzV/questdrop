@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Map, Camera, CameraRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
+import { Map, MapRef, Camera, CameraRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Btn, Toast, s } from './ui';
@@ -20,6 +20,8 @@ import { HistoryScreen } from './HistoryScreen';
 import { BoardsScreen } from './BoardsScreen';
 import { rid } from './api';
 import { ClusterPin, Cluster, clusterPeople, PeopleList, Person, PersonSheet } from './People';
+import { Poi, PoiSheet, SearchSheet } from './Poi';
+import { kindForPoi } from './kinds';
 import type { LatLng, Place, PlaceKind, Quest, Reward } from './types';
 
 type Mode = null | 'quest' | 'placeSet' | 'border';
@@ -63,6 +65,7 @@ export function MapScreen() {
   const st = useStore();
   const ins = useSafeAreaInsets();
   const cam = useRef<CameraRef>(null);
+  const mapRef = useRef<MapRef>(null);
   const markerTap = useRef(0);
   const [tab, setTab] = useState<Tab | null>(null);
   const [card, setCard] = useState<string | null>(null);
@@ -77,6 +80,9 @@ export function MapScreen() {
   const [proofQ, setProofQ] = useState<Quest | null>(null);
   const [deliverR, setDeliverR] = useState<Reward | null>(null);
   const [zoom, setZoom] = useState(3);
+  const [bounds, setBounds] = useState<[number, number, number, number]>([-125, 24, -66, 50]);
+  const [poi, setPoi] = useState<Poi | null>(null);
+  const [search, setSearch] = useState(false);
   const [person, setPerson] = useState<Person | null>(null);
   const [crowd, setCrowd] = useState<Cluster | null>(null);
   const [historyWho, setHistoryWho] = useState<string | null>(null);
@@ -94,16 +100,36 @@ export function MapScreen() {
   const fly = (p: LatLng, zoom = 15.5) => cam.current?.flyTo({ center: ll(p), zoom, duration: 600 });
   const closeAll = () => { setTab(null); setCard(null); setPlaceOpen(null); setHub(null); };
 
-  const onMapPress = (lngLat: [number, number]) => {
+  /** Store/business under the finger, if any. */
+  const poiAt = async (pt: [number, number]): Promise<Poi | null> => {
+    if (zoom < 15 || !mapRef.current) return null;
+    try {
+      const fs = await mapRef.current.queryRenderedFeatures([[pt[0] - 14, pt[1] - 14], [pt[0] + 14, pt[1] + 14]], { layers: ['poi-dot', 'poi-label'] });
+      const f = fs.find((x) => x.properties?.name && x.geometry.type === 'Point');
+      if (!f) return null;
+      const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates;
+      return { name: String(f.properties!.name), cls: String(f.properties!.class || ''), subclass: String(f.properties!.subclass || ''), lat, lng };
+    } catch { return null; }
+  };
+  const questAtPoi = (p: Poi) => {
+    setPoi(null); setSearch(false);
+    setPreset({ where: 'map', latitude: p.lat, longitude: p.lng, spot: p.name, kind: kindForPoi(p.cls, p.subclass) });
+    setDlg('newq');
+  };
+
+  const onMapPress = async (lngLat: [number, number], point: [number, number]) => {
     if (Date.now() - markerTap.current < 400) return;
     const c: LatLng = { latitude: lngLat[1], longitude: lngLat[0] };
     if (mode === 'quest' && pending) {
-      const q = { ...pending.q, latitude: c.latitude, longitude: c.longitude };
+      const hit = await poiAt(point); // snap the pin to a store if you tapped one
+      const q = { ...pending.q, latitude: hit ? hit.lat : c.latitude, longitude: hit ? hit.lng : c.longitude, spot: hit ? hit.name : null };
       st.addQuest(q, pending.reward); setPending(null); setMode(null); setCard(q.id); st.showToast('Quest dropped'); return;
     }
     if (mode === 'placeSet' && newPlace) { setNewPlace({ ...newPlace, pt: c }); setDraft([]); setMode('border'); return; }
     if (mode === 'border') { setDraft((d) => [...d, c]); return; }
-    if (card) setCard(null);
+    if (card) { setCard(null); return; }
+    const hit = await poiAt(point);
+    if (hit) setPoi(hit);
   };
   const savePlace = (border: LatLng[] | null) => {
     if (!newPlace?.pt) return;
@@ -164,8 +190,8 @@ export function MapScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} logo={false} compass={false}
-        attributionPosition={{ bottom: ins.bottom + 78, left: 8 }} onPress={(e) => onMapPress(e.nativeEvent.lngLat)}
-        onRegionDidChange={(e) => { const z = Math.round(e.nativeEvent.zoom * 2) / 2; if (z !== zoom) setZoom(z); }}>
+        attributionPosition={{ bottom: ins.bottom + 78, left: 8 }} ref={mapRef} onPress={(e) => onMapPress(e.nativeEvent.lngLat, e.nativeEvent.point)}
+        onRegionDidChange={(e) => { const z = Math.round(e.nativeEvent.zoom * 2) / 2; if (z !== zoom) setZoom(z); setBounds(e.nativeEvent.bounds); }}>
         <Camera ref={cam} initialViewState={{ center: [-98.35, 39.5], zoom: 3 }} />
         <GeoJSONSource id="borders" data={borders}>
           <Layer type="fill" id="borders-fill" paint={{ 'fill-color': '#f49ac1', 'fill-opacity': 0.22 }} />
@@ -205,7 +231,7 @@ export function MapScreen() {
       {mode ? (
         <View style={[ms.banner, { top: ins.top + 82 }]}>
           <Text style={[s.body, { fontFamily: F.bodyB, marginBottom: 10 }]}>
-            {mode === 'quest' ? `Tap the map to drop “${pending?.q.title}”.`
+            {mode === 'quest' ? `Tap the map to drop “${pending?.q.title}”. Zoom in and tap a store to pin it there.`
               : mode === 'placeSet' ? `Tap where “${newPlace?.name}” is on the map.`
                 : `Now tap the corners of its border (${draft.length} so far). The shape becomes its floor plan.`}
           </Text>
@@ -222,6 +248,7 @@ export function MapScreen() {
       ) : null}
 
       <View style={[ms.fabs, { bottom: tab ? '54%' : ins.bottom + 86 }]}>
+        <Pressable style={ms.fab} onPress={() => setSearch(true)} accessibilityLabel="Find a store or place"><Icon name="search" size={24} /></Pressable>
         <Pressable style={ms.fab} onPress={() => st.myLoc ? fly(st.myLoc) : st.showToast('Turn on location to see where you are')} accessibilityLabel="My location"><Icon name="locate" size={24} /></Pressable>
         <Pressable style={ms.fab} onPress={() => { if (home) fly(home, 17); else { closeAll(); setDlg('place'); } }} accessibilityLabel="My home"><Icon name="house" size={24} /></Pressable>
         <Pressable style={[ms.fab, ms.fabBig]} onPress={() => newQuest()} accessibilityLabel="New quest"><Icon name="plus" size={30} color={C.deep} stroke={3} /></Pressable>
@@ -267,6 +294,9 @@ export function MapScreen() {
       <PersonSheet person={person} onClose={() => setPerson(null)} onShow={(p) => fly({ latitude: p.lat, longitude: p.lng }, 17)}
         onHistory={(id) => { setHistoryWho(id); setHub('history'); }} />
       <PeopleList cluster={crowd} onClose={() => setCrowd(null)} onPick={(p) => { setCrowd(null); setPerson(p); }} />
+      <PoiSheet poi={poi} onClose={() => setPoi(null)} onQuest={questAtPoi} />
+      <SearchSheet visible={search} bounds={bounds} onClose={() => setSearch(false)}
+        onPick={(p) => { setSearch(false); fly({ latitude: p.lat, longitude: p.lng }, 17); setPoi(p); }} />
       <Toast />
 
       <ProfileDialog visible={dlg === 'profile'} onClose={() => setDlg(null)} />
@@ -279,7 +309,8 @@ export function MapScreen() {
       <NewQuestDialog visible={dlg === 'newq'} preset={preset} onClose={() => setDlg(null)}
         onPlace={(q, reward) => {
           setDlg(null);
-          if (q.where === 'map') { setPending({ q, reward }); closeAll(); setMode('quest'); }
+          if (q.where === 'map' && q.latitude != null) { st.addQuest(q, reward); closeAll(); setCard(q.id); st.showToast(`Quest dropped at ${q.spot || 'this spot'}`); }
+          else if (q.where === 'map') { setPending({ q, reward }); closeAll(); setMode('quest'); }
           else { st.addQuest(q, reward); setCard(q.id); st.showToast('Quest created'); }
         }} />
       <ProofSheet visible={!!proofQ} eyebrow="Submit quest" title={proofQ?.title || ''} submitLabel="Submit for review"

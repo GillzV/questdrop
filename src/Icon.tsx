@@ -24,6 +24,7 @@ export const IC: Record<string, string> = {
   minus: 'M5 12h14',
   locate: 'M12 2v3M12 19v3M2 12h3M19 12h3M12 8a4 4 0 100 8 4 4 0 000-8z',
   close: 'M6 6l12 12M18 6L6 18',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 100-8 4 4 0 000 8z',
 };
 

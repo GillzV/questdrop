@@ -75,6 +75,8 @@ Turn it on in your profile (tap your picture). Android will ask for location **"
 
 - **History** (More → Location history) keeps drives and places for **14 days**, then deletes them automatically. **☆ Save** a drive or visit to keep it (Saved tab). **Wipe my history** deletes yours anytime, and **Pause** stops recording drives/visits for 1 hr, 8 hr or until you resume (live location keeps sharing).
 - **Label spots:** tap a person's bubble or a visit → **Label this spot** (e.g. "Gym"). It becomes a place, and anyone there shows as "At Gym".
+- **Delete one day:** in Location history, go to a day and tap **Delete this day**.
+- **Stores on the map:** zoom in to see stores, restaurants, gas stations, parks… Tap one for **+ Quest here** or **Directions**. The 🔍 button searches the area you're looking at (Starbucks, Walmart, Target…). When dropping a quest pin, tapping a store snaps the pin to it.
 - **People on the map:** tap a bubble for where they are, battery, **Directions** (opens Google Maps), and history. People close together merge into one bubble until you zoom in.
 
 ### Notifications

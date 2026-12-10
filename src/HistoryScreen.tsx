@@ -112,6 +112,20 @@ export function HistoryScreen({ onBack, initialWho }: { onBack: () => void; init
             <Btn small title="›" disabled={offset >= 0} onPress={() => setOffset(offset + 1)} />
           </View>
           <RouteMap routes={trips.map((t) => t.points)} dots={visits.map((v) => ({ lat: v.latitude, lng: v.longitude }))} height={240} />
+          {mine && evs.length ? (
+            <View style={[s.row, { gap: 6, marginBottom: 10 }]}>
+              <Btn small kind="bad" title={sure === 'day' ? 'Tap again to delete' : 'Delete this day'} onPress={async () => {
+                if (sure !== 'day') { setSure('day'); return; }
+                const n = await st.wipeRange(start, end, false); setSure(null);
+                st.showToast(`Deleted ${n} item${n === 1 ? '' : 's'} from this day (saved ones kept)`);
+              }} />
+              <Btn small kind="bad" title={sure === 'dayall' ? 'Tap again' : 'Delete day incl. saved'} onPress={async () => {
+                if (sure !== 'dayall') { setSure('dayall'); return; }
+                const n = await st.wipeRange(start, end, true); setSure(null);
+                st.showToast(`Deleted ${n} item${n === 1 ? '' : 's'} from this day`);
+              }} />
+            </View>
+          ) : null}
           {!evs.length ? <Text style={[s.mut, { textAlign: 'center', padding: 16 }]}>Nothing recorded this day. Places show up after staying 5+ minutes.</Text> : null}
           {evs.map((e, i) => (
             <View key={i} style={{ flexDirection: 'row', gap: 10, marginBottom: 6 }}>

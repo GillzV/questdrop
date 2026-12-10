@@ -177,7 +177,7 @@ export function GroupDialog({ visible, onClose, onStart }: { visible: boolean; o
 }
 
 /* ---------- new quest ---------- */
-export type QuestPreset = { where?: Where; houseOf?: string | null; roomId?: string | null };
+export type QuestPreset = { where?: Where; houseOf?: string | null; roomId?: string | null; latitude?: number; longitude?: number; spot?: string; kind?: string };
 export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
   visible: boolean; onClose: () => void; preset: QuestPreset; onPlace: (q: Quest, reward: string) => void;
 }) {
@@ -195,8 +195,10 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
   const [err, setErr] = useState('');
   useEffect(() => {
     if (!visible) return;
-    const k = kindOf('cardio');
-    setKind(k[0]); setTitle(k[2]); setDetails(k[3]); setFor(others[0]?.id || 'any');
+    const k = kindOf(preset.kind || 'cardio');
+    setKind(k[0]);
+    setTitle(preset.spot ? (k[0] === 'errand' ? `Go to ${preset.spot}` : `${k[2]} — ${preset.spot}`).slice(0, 48) : k[2]);
+    setDetails(k[3]); setFor(others[0]?.id || 'any');
     setWhere(preset.where || 'map'); setPlaceId(preset.houseOf || places[0]?.id || '');
     setRoomId(preset.roomId ?? null); setReward(''); setErr('');
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -206,14 +208,18 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
     if (!title.trim()) { setErr('Give the quest a name.'); return; }
     if (where === 'house' && !placeId) { setErr('Add a place first (Places tab), or pick another option.'); return; }
     const q: Quest = {
-      id: rid(), title: title.trim(), details: details.trim(), kind, where, latitude: null, longitude: null,
+      id: rid(), title: title.trim(), details: details.trim(), kind, where,
+      latitude: where === 'map' && preset.latitude != null ? preset.latitude : null,
+      longitude: where === 'map' && preset.longitude != null ? preset.longitude : null,
+      spot: where === 'map' ? preset.spot || null : null,
       houseOf: where === 'house' ? placeId : null, roomId: where === 'house' ? roomId : null,
       by: st.uid!, for: forId, status: 'open', proof: null, denied: null, reviewer: null, doneAt: null, created: Date.now(),
     };
     onPlace(q, reward.trim());
   };
+  const atSpot = where === 'map' && preset.latitude != null;
   return (
-    <Sheet visible={visible} onClose={onClose} eyebrow="Quest drop" title="New quest" lead="Write the mission, drop a pin, and share it.">
+    <Sheet visible={visible} onClose={onClose} eyebrow="Quest drop" title="New quest" lead={preset.spot ? `At ${preset.spot}` : 'Write the mission, drop a pin, and share it.'}>
       <Label>Quest</Label>
       <Field value={title} onChangeText={setTitle} maxLength={48} />
       <View style={[s.row, { marginTop: 8, gap: 6 }]}>
@@ -229,7 +235,7 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
       </View>
       <Label>Where</Label>
       <View style={[s.row, { gap: 6 }]}>
-        <Chip label="Map pin" icon="pin" on={where === 'map'} onPress={() => setWhere('map')} />
+        <Chip label={preset.spot ? preset.spot : 'Map pin'} icon="pin" on={where === 'map'} onPress={() => setWhere('map')} />
         <Chip label="A place" icon="house" on={where === 'house'} onPress={() => setWhere('house')} />
         <Chip label="Anywhere" on={where === 'none'} onPress={() => setWhere('none')} />
       </View>
@@ -249,7 +255,7 @@ export function NewQuestDialog({ visible, onClose, preset, onPlace }: {
       <Label hint="optional">Reward</Label>
       <Field value={reward} onChangeText={setReward} placeholder="e.g. Movie night, your pick" maxLength={60} />
       <Text style={s.err}>{err}</Text>
-      <Btn title={where === 'map' ? 'Drop pin on map' : 'Create quest'} kind="pink" onPress={go} />
+      <Btn title={atSpot ? `Create quest at ${preset.spot || 'this spot'}` : where === 'map' ? 'Drop pin on map' : 'Create quest'} kind="pink" onPress={go} />
     </Sheet>
   );
 }

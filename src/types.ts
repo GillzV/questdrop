@@ -52,6 +52,7 @@ export type Quest = {
   denied: { by: string; note: string; at: number } | null;
   reviewer: string | null;
   doneAt?: number | null;
+  spot?: string | null; // store/business the pin is at, e.g. Starbucks
   created: number;
 };
 

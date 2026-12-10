@@ -136,6 +136,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const unsub = useRef<null | (() => void)>(null);
   const pushToken = useRef<string | null>(null);
   const migrated = useRef(false);
+  const isTrackingRef = useRef(false); const codeRef = useRef<string | null>(null); const uidRef = useRef<string | null>(null);
+  useEffect(() => { isTrackingRef.current = isTracking; }, [isTracking]);
+  useEffect(() => { codeRef.current = code; }, [code]);
+  useEffect(() => { uidRef.current = uid; }, [uid]);
 
   const showToast = useCallback((text: string) => setToast({ text, at: Date.now() }), []);
   const fail = useCallback(() => showToast('Couldn’t save — check your connection'), [showToast]);
@@ -210,8 +214,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') return;
-      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 40 }, (l) =>
-        setMyLoc({ latitude: l.coords.latitude, longitude: l.coords.longitude }));
+      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 40, timeInterval: 30000 }, (l) => {
+        setMyLoc({ latitude: l.coords.latitude, longitude: l.coords.longitude });
+        // Heartbeat: while the app is open and sharing is on, keep the live doc fresh even if the phone is still.
+        if (isTrackingRef.current && codeRef.current && uidRef.current) {
+          api.put(codeRef.current, 'live', { id: uidRef.current, latitude: l.coords.latitude, longitude: l.coords.longitude, mph: Math.max(0, Math.round((l.coords.speed || 0) * 2.23694)), at: Date.now(), battery: null, driving: false }).catch(() => {});
+        }
+      });
     })().catch(() => {});
     return () => sub?.remove();
   }, []);

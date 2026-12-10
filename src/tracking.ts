@@ -177,6 +177,11 @@ export async function startTracking(cfg: Cfg): Promise<string | null> {
   const bg = await Location.requestBackgroundPermissionsAsync();
   if (!bg.granted) return 'Choose “Allow all the time” for Location so drives and history work with the app closed.';
   await setTrackConfig(cfg);
+  // Write your location right away so the group sees you immediately (don't wait to move).
+  try {
+    const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    await handle([loc]);
+  } catch { /* GPS not ready yet; the service will catch up */ }
   if (await isTracking()) return null;
   await Location.startLocationUpdatesAsync(TASK, {
     accuracy: Location.Accuracy.High,

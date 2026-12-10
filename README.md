@@ -73,6 +73,10 @@ Without this step everything still works — you just won't get notifications.
 ### Location sharing (Life360-style)
 Turn it on in your profile (tap your picture). Android will ask for location **"Allow all the time"** — pick that. A small ongoing notification shows while it runs. It shares your live location (with battery %), places you stay at 5+ minutes, and drives (auto-detected above 12 mph) with speed timelines and top-speed / miles leaderboards. Each person turns it on for themselves.
 
+- **History** (More → Location history) keeps drives and places for **14 days**, then deletes them automatically. **☆ Save** a drive or visit to keep it (Saved tab). **Wipe my history** deletes yours anytime, and **Pause** stops recording drives/visits for 1 hr, 8 hr or until you resume (live location keeps sharing).
+- **Label spots:** tap a person's bubble or a visit → **Label this spot** (e.g. "Gym"). It becomes a place, and anyone there shows as "At Gym".
+- **People on the map:** tap a bubble for where they are, battery, **Directions** (opens Google Maps), and history. People close together merge into one bubble until you zoom in.
+
 ### Notifications
 New quests, submitted quests, approvals/denials, completed quests, unlocked/claimed/given rewards. Push needs step 4 above (google-services.json + FCM key).
 

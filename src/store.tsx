@@ -56,6 +56,12 @@ type Store = {
   deleteFood: (id: string) => Promise<void>;
   deleteSavedFood: (id: string) => Promise<void>;
   setSharing: (on: boolean) => Promise<string | null>;
+  pausedUntil: number;
+  pauseHistory: (ms: number | null) => Promise<void>; // null = resume, Infinity = until resumed
+  saveHistory: (col: 'trips' | 'visits', id: string, name: string | null) => Promise<void>; // null name = unsave
+  deleteHistory: (col: 'trips' | 'visits', id: string) => Promise<void>;
+  wipeHistory: (includeSaved: boolean) => Promise<number>;
+  labelSpot: (lat: number, lng: number, name: string, kind: Place['kind']) => Promise<void>;
 };
 
 const Ctx = createContext<Store>(null as unknown as Store);
@@ -105,8 +111,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [pubLists, setPubLists] = useState<Map_<Checklist>>({});
   const [myLists, setMyLists] = useState<Map_<Checklist>>({});
   const [workouts, setWorkouts] = useState<Map_<Workout>>({});
-  const [trips, setTrips] = useState<Map_<Trip>>({});
-  const [visits, setVisits] = useState<Map_<Visit>>({});
+  const [recentTrips, setTrips] = useState<Map_<Trip>>({});
+  const [recentVisits, setVisits] = useState<Map_<Visit>>({});
+  const [savedTrips, setSavedTrips] = useState<Map_<Trip>>({});
+  const [savedVisits, setSavedVisits] = useState<Map_<Visit>>({});
   const [live, setLive] = useState<Map_<Live>>({});
   const [food, setFood] = useState<Map_<FoodEntry>>({});
   const [savedFoods, setSavedFoods] = useState<Map_<SavedFood>>({});
@@ -121,10 +129,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const showToast = useCallback((text: string) => setToast({ text, at: Date.now() }), []);
   const fail = useCallback(() => showToast('Couldn’t save — check your connection'), [showToast]);
   const lists = useMemo(() => ({ ...pubLists, ...myLists }), [pubLists, myLists]);
+  const trips = useMemo(() => ({ ...recentTrips, ...savedTrips }), [recentTrips, savedTrips]);
+  const visits = useMemo(() => ({ ...recentVisits, ...savedVisits }), [recentVisits, savedVisits]);
+  const BIG = 8.64e15;
+  const pausedUntil = profile?.historyPausedUntil && profile.historyPausedUntil > Date.now() ? profile.historyPausedUntil : 0;
 
   const clearGroup = () => {
     setMeta(null); setMembers({}); setQuests({}); setRewards({}); setPlaces({}); setPubLists({}); setMyLists({});
-    setWorkouts({}); setTrips({}); setVisits({}); setLive({});
+    setWorkouts({}); setTrips({}); setVisits({}); setSavedTrips({}); setSavedVisits({}); setLive({});
   };
   const stopGroup = useCallback(() => {
     unsub.current?.(); unsub.current = null; setCode(null); clearGroup();
@@ -140,7 +152,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setMeta(m);
       },
       members: setMembers, quests: setQuests, rewards: setRewards, places: setPlaces, lists: setPubLists, myLists: setMyLists,
-      workouts: setWorkouts, trips: setTrips, visits: setVisits, live: setLive,
+      workouts: setWorkouts, trips: setTrips, visits: setVisits, savedTrips: setSavedTrips, savedVisits: setSavedVisits, live: setLive,
     }, () => { stopGroup(); showToast('You no longer have access to that group'); });
   }, [showToast, stopGroup]);
 
@@ -184,8 +196,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Keep the background tracker pointed at the current group and its places.
   useEffect(() => {
     if (!uid || !code) return;
-    tracking.setTrackConfig({ uid, gid: code, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) }).catch(() => {});
-  }, [uid, code, places]);
+    tracking.setTrackConfig({ uid, gid: code, pausedUntil, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) }).catch(() => {});
+  }, [uid, code, places, pausedUntil]);
+
+  // Auto-delete your own unsaved location history older than 14 days (at most once a day per group).
+  useEffect(() => {
+    if (!uid || !code) return;
+    const key = 'qd.cleanup.' + code;
+    (async () => {
+      const last = Number((await AsyncStorage.getItem(key)) || 0);
+      if (Date.now() - last < 864e5) return;
+      await api.deleteMyHistory(code, uid, Date.now() - api.HISTORY_DAYS * 864e5);
+      await AsyncStorage.setItem(key, String(Date.now()));
+    })().catch(() => {});
+  }, [uid, code]);
 
   // Register for push once in a group.
   useEffect(() => {
@@ -391,7 +415,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async setSharing(on) {
       if (!code) return 'Join a group first.';
       if (on) {
-        const err = await tracking.startTracking({ uid: uid!, gid: code, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) });
+        const err = await tracking.startTracking({ uid: uid!, gid: code, pausedUntil, places: Object.values(places).map((p) => ({ id: p.id, latitude: p.latitude, longitude: p.longitude, border: p.border })) });
         if (err) return err;
       } else {
         await tracking.stopTracking();
@@ -401,8 +425,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       await saveProfileRaw({ ...profile!, shareLocation: on }).catch(() => {});
       return null;
     },
+
+    pausedUntil,
+    async pauseHistory(ms) {
+      const until = ms == null ? 0 : ms === Infinity ? BIG : Date.now() + ms;
+      await saveProfileRaw({ ...profile!, historyPausedUntil: until }).catch(fail);
+    },
+    async saveHistory(col, id, nm) {
+      if (!code) return;
+      const item = col === 'trips' ? trips[id] : visits[id];
+      if (!item || item.by !== uid) return;
+      await api.put(code, col, { ...item, saved: nm != null, savedName: nm }).catch(fail);
+    },
+    async deleteHistory(col, id) { if (code) await api.del(code, col, id).catch(fail); },
+    async wipeHistory(includeSaved) {
+      if (!code) return 0;
+      try { return await api.deleteMyHistory(code, uid!, 0, includeSaved); } catch { fail(); return 0; }
+    },
+    async labelSpot(lat, lng, nm, kind) {
+      if (!code) return;
+      const p: Place = { id: api.rid(), name: nm, kind, latitude: lat, longitude: lng, border: null, rooms: [], members: [], createdBy: uid!, created: Date.now() };
+      await api.put(code, 'places', p).catch(fail);
+    },
   }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods,
-    myLoc, isTracking, seenAt, toast, showToast, name, fail, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
+    myLoc, isTracking, seenAt, toast, showToast, name, fail, pausedUntil, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -424,6 +470,11 @@ export function questPlaceId(q: Quest, places: Map_<Place>) {
   if (!q.houseOf) return null;
   if (places[q.houseOf]) return q.houseOf;
   return places['home-' + q.houseOf] ? 'home-' + q.houseOf : q.houseOf;
+}
+/** Name of the place a coordinate is in (inside a border, or within ~120 m of a labeled spot). */
+export function placeAt(lat: number, lng: number, places: Map_<Place>) {
+  const id = tracking.matchPlace({ latitude: lat, longitude: lng }, Object.values(places));
+  return id ? places[id] : null;
 }
 export function myHomePlace(places: Map_<Place>, uid: string | null) {
   const mine = Object.values(places).filter((p) => uid && p.members.includes(uid));

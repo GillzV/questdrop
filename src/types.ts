@@ -84,6 +84,7 @@ export type Profile = {
   unit?: 'lb' | 'kg';
   calorieGoal?: number;
   shareLocation?: boolean;
+  historyPausedUntil?: number | null; // 0/null = recording; Infinity-like big number = until resumed
 };
 
 export type ChecklistItem = { id: string; text: string; done: boolean; by: string };
@@ -118,6 +119,8 @@ export type Trip = {
   avgMph: number;
   points: TrackPoint[];
   marks: { mph: number; t: number }[]; // first time hitting 25/45/65/80/100
+  saved?: boolean;
+  savedName?: string | null;
 };
-export type Visit = { id: string; by: string; latitude: number; longitude: number; placeId: string | null; arrivedAt: number; leftAt: number | null };
+export type Visit = { id: string; by: string; latitude: number; longitude: number; placeId: string | null; arrivedAt: number; leftAt: number | null; saved?: boolean; savedName?: string | null };
 export type Live = { id: string; latitude: number; longitude: number; mph: number; at: number; battery: number | null; driving: boolean };

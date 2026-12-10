@@ -7,6 +7,7 @@ import { fmtDay, fmtTime, useStore } from './store';
 import { milesBoard, topSpeedBoard, weekStart } from './boards';
 import { Leaderboard } from './Leaderboard';
 import { RouteMap } from './RouteMap';
+import { NameSheet } from './LabelSheet';
 import type { Trip } from './types';
 import { del } from './api';
 
@@ -43,11 +44,12 @@ function SpeedChart({ t }: { t: Trip }) {
   );
 }
 
-function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
+export function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
   const st = useStore();
   const [sure, setSure] = useState(false);
+  const [naming, setNaming] = useState(false);
   return (
-    <Screen title={`${st.name(t.by)} · ${fmtDay(t.startAt)}`} onBack={onBack}>
+    <Screen title={t.savedName || `${st.name(t.by)} · ${fmtDay(t.startAt)}`} onBack={onBack}>
       <RouteMap routes={[t.points]} dots={t.points.length ? [t.points[0], t.points[t.points.length - 1]] : []} />
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
         {[[t.miles.toFixed(1), 'miles'], [String(t.maxMph), 'top mph'], [String(t.avgMph), 'avg mph'], [dur(t.endAt - t.startAt), 'time']].map(([v, l]) => (
@@ -68,6 +70,12 @@ function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
         </View>
       )) : <Text style={s.mut}>Stayed under 25 mph.</Text>}
       <Text style={[s.mut, { marginTop: 8 }]}>{fmtTime(t.startAt)} → {fmtTime(t.endAt)}. GPS speeds can be off by a few mph.</Text>
+      {t.by === st.uid ? (
+        <Btn kind={t.saved ? 'line' : 'pink'} title={t.saved ? '★ Saved — tap to unsave' : '☆ Save this drive'} style={{ marginTop: 12 }}
+          onPress={() => (t.saved ? st.saveHistory('trips', t.id, null) : setNaming(true))} />
+      ) : null}
+      <NameSheet visible={naming} eyebrow="Save" title="Save this drive" lead="Saved drives stay until you delete them (others are removed after 14 days)." button="Save"
+        onSave={(n) => { st.saveHistory('trips', t.id, n); setNaming(false); st.showToast('Drive saved ★'); }} onClose={() => setNaming(false)} />
       {t.by === st.uid ? <Btn kind="bad" title={sure ? 'Tap again' : 'Delete this drive'} style={{ marginTop: 12 }} onPress={() => { if (!sure) { setSure(true); return; } del(st.code!, 'trips', t.id).catch(() => {}); st.showToast('Drive deleted'); onBack(); }} /> : null}
     </Screen>
   );
@@ -79,7 +87,7 @@ export function DriveBoards() {
   return (
     <>
       <Leaderboard title="Top speed this week" rows={topSpeedBoard(trips, weekStart())} empty="No drives this week yet." />
-      <Leaderboard title="Top speed — last 60 days" rows={topSpeedBoard(trips)} empty="No drives recorded yet." />
+      <Leaderboard title="Top speed — last 14 days + saved" rows={topSpeedBoard(trips)} empty="No drives recorded yet." />
       <Leaderboard title="Miles driven this week" rows={milesBoard(trips)} empty="No drives this week yet." />
     </>
   );
@@ -112,7 +120,7 @@ export function DrivesScreen({ onBack }: { onBack: () => void }) {
           {trips.map((t) => (
             <Pressable key={t.id} onPress={() => setOpen(t.id)} style={{ backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: st.members[t.by]?.color || C.pink, padding: 12, marginBottom: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ flex: 1, fontFamily: F.condB, fontSize: 18, color: C.ink }}>{st.name(t.by).toUpperCase()} · {fmtDay(t.startAt).toUpperCase()}</Text>
+                <Text style={{ flex: 1, fontFamily: F.condB, fontSize: 18, color: C.ink }}>{t.saved ? '★ ' : ''}{(t.savedName || `${st.name(t.by)} · ${fmtDay(t.startAt)}`).toUpperCase()}</Text>
                 <Text style={{ fontFamily: F.cond, fontSize: 20, color: C.pink }}>{t.maxMph} MPH</Text>
               </View>
               <Text style={s.mut}>{fmtTime(t.startAt)} – {fmtTime(t.endAt)} · {t.miles.toFixed(1)} mi · avg {t.avgMph} mph</Text>

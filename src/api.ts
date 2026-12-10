@@ -119,14 +119,15 @@ const toMap = (docs: { data: () => DocumentData }[]) => {
 };
 
 /** Live-subscribes to everything in a group. Returns an unsubscribe function. */
-export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists', Listener>> & { members: Listener }, onError: (e: Error) => void) {
+export const HISTORY_DAYS = 14;
+export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists' | 'savedTrips' | 'savedVisits', Listener>> & { members: Listener }, onError: (e: Error) => void) {
   const g = (c: string) => collection(db, 'groups', gid, c);
   const since = Date.now() - 1000 * 60 * 60 * 24 * 60; // last 60 days of history
   const offs = [
     onSnapshot(doc(db, 'groups', gid), (s) => on.meta(s.exists() ? (s.data() as GroupMeta) : null), onError),
     onSnapshot(g('members'), (s) => on.members(toMap(s.docs)), onError),
   ];
-  const sub = (key: Col | 'myLists', q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
+  const sub = (key: Col | 'myLists' | 'savedTrips' | 'savedVisits', q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
     const f = on[key];
     if (f) offs.push(onSnapshot(q as any, (s: any) => f(toMap(s.docs)), () => {}));
   };
@@ -136,10 +137,25 @@ export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMe
   sub('lists', query(g('lists'), where('private', '==', false)));
   sub('myLists', query(g('lists'), where('createdBy', '==', uid)));
   sub('workouts', query(g('workouts'), where('at', '>=', since)));
-  sub('trips', query(g('trips'), where('startAt', '>=', since)));
-  sub('visits', query(g('visits'), where('arrivedAt', '>=', Date.now() - 1000 * 60 * 60 * 24 * 14)));
+  const hist = Date.now() - HISTORY_DAYS * 864e5;
+  sub('trips', query(g('trips'), where('startAt', '>=', hist)));
+  sub('visits', query(g('visits'), where('arrivedAt', '>=', hist)));
+  sub('savedTrips', query(g('trips'), where('saved', '==', true)));
+  sub('savedVisits', query(g('visits'), where('saved', '==', true)));
   sub('live', g('live'));
   return () => offs.forEach((f) => f());
+}
+
+/** Deletes your own drives and visits. Saved ones are kept unless includeSaved. olderThan = cutoff time (ms), or 0 for all. */
+export async function deleteMyHistory(gid: string, uid: string, olderThan: number, includeSaved = false) {
+  let n = 0;
+  for (const [col, tField] of [['trips', 'startAt'], ['visits', 'arrivedAt']] as const) {
+    const snap = await getDocs(query(collection(db, 'groups', gid, col), where('by', '==', uid)));
+    const ids = snap.docs.map((d) => d.data()).filter((d: any) => (includeSaved || !d.saved) && (!olderThan || d[tField] < olderThan)).map((d: any) => d.id as string);
+    await delMany(gid, col, ids);
+    n += ids.length;
+  }
+  return n;
 }
 
 /* ---------- media (photos/videos) stored in Firestore chunks: free, no paid Storage needed ---------- */

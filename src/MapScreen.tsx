@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Map, Camera, CameraRef, Marker, GeoJSONSource, Layer, NativeUserLocation } from '@maplibre/maplibre-react-native';
+import { Map, Camera, CameraRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Btn, Toast, s } from './ui';
@@ -19,7 +19,8 @@ import { DrivesScreen } from './DrivesScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { BoardsScreen } from './BoardsScreen';
 import { rid } from './api';
-import type { LatLng, Live, Member, Place, PlaceKind, Quest, Reward } from './types';
+import { ClusterPin, Cluster, clusterPeople, PeopleList, Person, PersonSheet } from './People';
+import type { LatLng, Place, PlaceKind, Quest, Reward } from './types';
 
 type Mode = null | 'quest' | 'placeSet' | 'border';
 const ll = (p: LatLng): [number, number] => [p.longitude, p.latitude];
@@ -58,22 +59,6 @@ function PlacePin({ p, onPress }: { p: Place; onPress: () => void }) {
   );
 }
 
-function LivePin({ m, l, onPress }: { m: Member; l: Live; onPress: () => void }) {
-  const mins = Math.round((Date.now() - l.at) / 60000);
-  return (
-    <Marker lngLat={[l.longitude, l.latitude]} anchor="center" onPress={onPress}>
-      <View style={{ alignItems: 'center', width: 100, height: 100, justifyContent: 'center' }}>
-        <View style={{ borderRadius: 26, borderWidth: 3, borderColor: m.color || C.pink, padding: 1, backgroundColor: '#fff' }}>
-          <Avatar color={m.color} photo={m.photo} name={m.name} size={40} />
-        </View>
-        <Text style={ms.liveT} numberOfLines={1}>
-          {l.driving ? `🚗 ${l.mph} mph` : mins < 2 ? 'now' : mins < 60 ? `${mins}m ago` : `${Math.round(mins / 60)}h ago`}{l.battery != null ? ` · ${l.battery}%` : ''}
-        </Text>
-      </View>
-    </Marker>
-  );
-}
-
 export function MapScreen() {
   const st = useStore();
   const ins = useSafeAreaInsets();
@@ -91,6 +76,10 @@ export function MapScreen() {
   const [preset, setPreset] = useState<QuestPreset>({});
   const [proofQ, setProofQ] = useState<Quest | null>(null);
   const [deliverR, setDeliverR] = useState<Reward | null>(null);
+  const [zoom, setZoom] = useState(3);
+  const [person, setPerson] = useState<Person | null>(null);
+  const [crowd, setCrowd] = useState<Cluster | null>(null);
+  const [historyWho, setHistoryWho] = useState<string | null>(null);
   const centered = useRef(false);
   const me = st.members[st.uid || ''];
   const home = myHomePlace(st.places, st.uid);
@@ -153,14 +142,31 @@ export function MapScreen() {
         : draft.length === 2 ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: draft.map(ll) } }] : []),
     ],
   };
-  const liveOthers = Object.values(st.live).filter((l) => l.id !== st.uid && st.members[l.id] && Date.now() - l.at < 1000 * 60 * 60 * 24);
+  const people: Person[] = [];
+  Object.values(st.live).forEach((l) => {
+    const m = st.members[l.id];
+    if (!m || l.id === st.uid || Date.now() - l.at > 1000 * 60 * 60 * 24 * 3) return;
+    people.push({ id: l.id, m, lat: l.latitude, lng: l.longitude, at: l.at, mph: l.mph, battery: l.battery, driving: l.driving });
+  });
+  if (me && st.myLoc) {
+    const mine = st.live[st.uid || ''];
+    people.unshift({ id: me.id, m: me, lat: st.myLoc.latitude, lng: st.myLoc.longitude, at: Date.now(), mph: mine?.mph || 0, battery: mine?.battery ?? null, driving: !!mine?.driving });
+  }
+  const clusters = clusterPeople(people, zoom);
+  const tapCluster = (c: Cluster) => {
+    markerTap.current = Date.now();
+    if (mode) return;
+    if (c.people.length === 1) { setPerson(c.people[0]); return; }
+    if (zoom < 18) cam.current?.flyTo({ center: [c.lng, c.lat], zoom: Math.min(19, Math.max(zoom + 3, 17)), duration: 500 });
+    else setCrowd(c);
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} logo={false} compass={false}
-        attributionPosition={{ bottom: ins.bottom + 78, left: 8 }} onPress={(e) => onMapPress(e.nativeEvent.lngLat)}>
+        attributionPosition={{ bottom: ins.bottom + 78, left: 8 }} onPress={(e) => onMapPress(e.nativeEvent.lngLat)}
+        onRegionDidChange={(e) => { const z = Math.round(e.nativeEvent.zoom * 2) / 2; if (z !== zoom) setZoom(z); }}>
         <Camera ref={cam} initialViewState={{ center: [-98.35, 39.5], zoom: 3 }} />
-        <NativeUserLocation />
         <GeoJSONSource id="borders" data={borders}>
           <Layer type="fill" id="borders-fill" paint={{ 'fill-color': '#f49ac1', 'fill-opacity': 0.22 }} />
           <Layer type="line" id="borders-line" paint={{ 'line-color': C.pinkd, 'line-width': 3, 'line-dasharray': [3, 2] }} />
@@ -177,9 +183,7 @@ export function MapScreen() {
           <QuestPin key={q.id} q={q} dist={fmtMi(miles(origin, { latitude: q.latitude!, longitude: q.longitude! }))}
             onPress={() => { markerTap.current = Date.now(); if (!mode) setCard(q.id); }} />
         ))}
-        {liveOthers.map((l) => (
-          <LivePin key={'l' + l.id} m={st.members[l.id]} l={l} onPress={() => { markerTap.current = Date.now(); if (!mode) setHub('history'); }} />
-        ))}
+        {clusters.map((c) => <ClusterPin key={'c' + c.people.map((p) => p.id).join('-')} c={c} onPress={() => tapCluster(c)} />)}
         {mode === 'border' && newPlace?.pt ? (
           <Marker lngLat={ll(newPlace.pt)} anchor="center"><View style={ms.homeDot}><Icon name="house" size={16} /></View></Marker>
         ) : null}
@@ -253,13 +257,16 @@ export function MapScreen() {
       {hub === 'gym' ? <GymScreen onBack={() => setHub(null)} /> : null}
       {hub === 'food' ? <FoodScreen onBack={() => setHub(null)} /> : null}
       {hub === 'drives' ? <DrivesScreen onBack={() => setHub(null)} /> : null}
-      {hub === 'history' ? <HistoryScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'history' ? <HistoryScreen key={historyWho || 'me'} initialWho={historyWho} onBack={() => { setHub(null); setHistoryWho(null); }} /> : null}
       {hub === 'boards' ? <BoardsScreen onBack={() => setHub(null)} /> : null}
 
       <QuestCard id={card} inHouse={!!placeOpen} onClose={() => setCard(null)} onComplete={(q) => setProofQ(q)}
         onShowMap={(q) => { setPlaceOpen(null); setHub(null); setTab(null); fly({ latitude: q.latitude!, longitude: q.longitude! }); }}
         onOpenHouse={(q) => { setTab(null); setPlaceOpen(q.houseOf); }} />
 
+      <PersonSheet person={person} onClose={() => setPerson(null)} onShow={(p) => fly({ latitude: p.lat, longitude: p.lng }, 17)}
+        onHistory={(id) => { setHistoryWho(id); setHub('history'); }} />
+      <PeopleList cluster={crowd} onClose={() => setCrowd(null)} onPick={(p) => { setCrowd(null); setPerson(p); }} />
       <Toast />
 
       <ProfileDialog visible={dlg === 'profile'} onClose={() => setDlg(null)} />

@@ -16,7 +16,7 @@ export const TASK = 'questdrop-location';
 const CFG = 'qd.track.cfg';
 const STATE = 'qd.track.state';
 
-type Cfg = { uid: string; gid: string; places: Pick<Place, 'id' | 'latitude' | 'longitude' | 'border'>[] };
+type Cfg = { uid: string; gid: string; places: Pick<Place, 'id' | 'latitude' | 'longitude' | 'border'>[]; pausedUntil?: number | null };
 type State = {
   trip: { startAt: number; points: TrackPoint[]; miles: number; maxMph: number; marks: { mph: number; t: number }[]; lastMoveAt: number } | null;
   stay: { lat: number; lng: number; since: number; visitId: string | null } | null;
@@ -78,6 +78,15 @@ async function handle(locs: Location.LocationObject[]) {
     if ((l.coords.accuracy || 0) > 80) mph = Math.min(mph, st.last?.mph ?? 0); // ignore noisy fixes
     pt.mph = Math.max(0, Math.round(mph * 10) / 10);
 
+    /* ---- paused: keep sharing live location, but record no drives or visits ---- */
+    if (cfg.pausedUntil && t < cfg.pausedUntil) {
+      if (st.stay?.visitId) {
+        const v = await closeVisit(st.stay.visitId, cfg, t);
+        api.put(cfg.gid, 'visits', { id: st.stay.visitId, ...v } as Visit).catch(() => {});
+      }
+      st.trip = null; st.stay = null;
+    } else {
+
     /* ---- drives ---- */
     if (!st.trip && pt.mph >= 12) {
       st.trip = { startAt: t, points: [pt], miles: 0, maxMph: pt.mph, marks: [], lastMoveAt: t };
@@ -121,6 +130,8 @@ async function handle(locs: Location.LocationObject[]) {
         await AsyncStorage.setItem('qd.visit.' + id, JSON.stringify(v));
         api.put(cfg.gid, 'visits', v).catch(() => {});
       }
+    }
+
     }
 
     /* ---- live location ---- */

@@ -106,10 +106,20 @@ export type FoodEntry = {
   carbs: number;
   fat: number;
   servings: number;
+  amount?: number;
+  unit?: string;
   barcode: string | null;
   at: number;
 };
-export type SavedFood = Omit<FoodEntry, 'day' | 'meal' | 'servings' | 'at'>;
+// Saved foods store the base macros so re-adding can rescale by amount+unit.
+export type SavedFood = {
+  id: string;
+  name: string;
+  per: '100g' | 'serving';
+  cal: number; p: number; c: number; f: number;
+  gramsPerServing?: number | null;
+  barcode: string | null;
+};
 
 export type TrackPoint = { lat: number; lng: number; t: number; mph: number };
 export type Trip = {

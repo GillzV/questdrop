@@ -6,12 +6,15 @@ import { Btn, Card, Chip, Field, Label, Screen, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
 import { today, useStore } from './store';
-import { lookupBarcode, rid } from './api';
+import { lookupBarcode, searchFoods, FoodHit, rid } from './api';
+import { amountLabel, defaultUnit, FoodBase, scale, searchGeneric, unitsFor } from './foods';
 import type { FoodEntry, SavedFood } from './types';
 
 const MEALS: [FoodEntry['meal'], string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
 const guessMeal = (): FoodEntry['meal'] => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 21 ? 'dinner' : 'snack'; };
 const num = (t: string) => { const n = parseFloat(t.replace(',', '.')); return isNaN(n) ? 0 : n; };
+const savedToBase = (f: SavedFood): FoodBase => ({ name: f.name, per: f.per, cal: f.cal, p: f.p, c: f.c, f: f.f, gramsPerServing: f.gramsPerServing, barcode: f.barcode });
+const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode });
 
 function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () => void; onCode: (c: string) => void }) {
   const [perm, request] = useCameraPermissions();
@@ -22,8 +25,7 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         {perm?.granted ? (
-          <CameraView style={{ flex: 1 }} facing="back"
-            barcodeScannerSettings={{ barcodeTypes: ['ean13', 'upc_a', 'ean8', 'upc_e'] }}
+          <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['ean13', 'upc_a', 'ean8', 'upc_e'] }}
             onBarcodeScanned={({ data }: BarcodeScanningResult) => { if (done.current) return; done.current = true; onCode(data); }} />
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
@@ -41,80 +43,147 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
   );
 }
 
-type Draft = { meal: FoodEntry['meal']; name: string; calories: string; protein: string; carbs: string; fat: string; servings: number; barcode: string | null; save: boolean; basis: string };
-const blank = (): Draft => ({ meal: guessMeal(), name: '', calories: '', protein: '', carbs: '', fat: '', servings: 1, barcode: null, save: true, basis: '' });
-
 function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onClose: () => void }) {
   const st = useStore();
-  const [d, setD] = useState<Draft>(blank());
+  const [meal, setMeal] = useState<FoodEntry['meal']>('lunch');
+  const [q, setQ] = useState('');
+  const [online, setOnline] = useState<FoodHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [base, setBase] = useState<FoodBase | null>(null);
+  const [amount, setAmount] = useState(1);
+  const [unit, setUnit] = useState('serving');
+  const [save, setSave] = useState(true);
+  const [manual, setManual] = useState<{ cal: string; p: string; c: string; f: string }>({ cal: '', p: '', c: '', f: '' });
   const [scan, setScan] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [sure, setSure] = useState<string | null>(null);
-  useEffect(() => { if (visible) { setD(blank()); setErr(''); } }, [visible]);
-  const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
-  const fromSaved = (f: SavedFood) => set({ name: f.name, calories: String(f.calories), protein: String(f.protein), carbs: String(f.carbs), fat: String(f.fat), barcode: f.barcode, save: false, basis: '' });
-  const saved = Object.values(st.savedFoods).sort((a, b) => a.name.localeCompare(b.name));
-  const filtered = d.name ? saved.filter((f) => f.name.toLowerCase().includes(d.name.toLowerCase())) : saved;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setMeal(guessMeal()); setQ(''); setOnline([]); setBase(null); setAmount(1); setUnit('serving'); setSave(true); setManual({ cal: '', p: '', c: '', f: '' }); setErr('');
+  }, [visible]);
+
+  // Debounced online database search while typing.
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    if (base || q.trim().length < 3) { setOnline([]); return; }
+    timer.current = setTimeout(async () => {
+      setSearching(true);
+      try { setOnline(await searchFoods(q.trim())); } catch { /* offline */ }
+      setSearching(false);
+    }, 450);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [q, base]);
+
+  const pick = (b: FoodBase) => { setBase(b); setUnit(defaultUnit(b)); setAmount(1); setErr(''); };
+  const savedMatches = Object.values(st.savedFoods).filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
+  const generic = searchGeneric(q);
 
   const onCode = async (code: string) => {
-    setScan(false); setBusy(true); setErr('');
-    const known = saved.find((f) => f.barcode === code);
-    if (known) { fromSaved(known); setBusy(false); return; }
-    try {
-      const p = await lookupBarcode(code);
-      if (p) set({ name: p.name, calories: String(p.calories), protein: String(p.protein), carbs: String(p.carbs), fat: String(p.fat), barcode: code, basis: p.basis, save: true });
-      else { set({ barcode: code }); setErr('Not in the food database. Type the label info and it’ll be saved for next time.'); }
-    } catch { set({ barcode: code }); setErr('Couldn’t look it up (no internet?). Type it in manually.'); }
-    setBusy(false);
+    setScan(false); setSearching(true); setErr('');
+    const known = Object.values(st.savedFoods).find((f) => f.barcode === code);
+    if (known) { pick(savedToBase(known)); setSearching(false); return; }
+    try { const h = await lookupBarcode(code); if (h) pick(hitToBase(h)); else setErr('Not in the database. Type it in below and it’ll be saved.'); }
+    catch { setErr('Couldn’t look it up (no internet?).'); }
+    setSearching(false);
+  };
+
+  const totals = base ? scale(base, amount || 0, unit) : { calories: Math.round(num(manual.cal)), protein: Math.round(num(manual.p)), carbs: Math.round(num(manual.c)), fat: Math.round(num(manual.f)) };
+
+  const add = async () => {
+    let b = base;
+    let amt = amount, un = unit;
+    if (!b) {
+      if (!q.trim()) { setErr('Search for a food, scan it, or type a name.'); return; }
+      if (!num(manual.cal)) { setErr('Enter the calories (or pick a food above).'); return; }
+      b = { name: q.trim(), per: 'serving', cal: Math.round(num(manual.cal)), p: Math.round(num(manual.p)), c: Math.round(num(manual.c)), f: Math.round(num(manual.f)), gramsPerServing: null, barcode: null };
+      amt = amount || 1; un = 'serving';
+    }
+    const t = scale(b, amt || 0, un);
+    const entry: FoodEntry = { id: rid(), day, meal, name: b.name, calories: t.calories, protein: t.protein, carbs: t.carbs, fat: t.fat, servings: 1, amount: amt, unit: un, barcode: b.barcode || null, at: Date.now() };
+    const savedBase: SavedFood | null = save ? { id: b.barcode || b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || rid(), name: b.name, per: b.per, cal: b.cal, p: b.p, c: b.c, f: b.f, gramsPerServing: b.gramsPerServing ?? null, barcode: b.barcode || null } : null;
+    await st.addFood(entry, savedBase); onClose(); st.showToast('Added');
   };
 
   return (
     <Sheet visible={visible} onClose={onClose} eyebrow="Food" title="Add food">
-      <View style={s.row}>
-        <Btn title="Scan barcode" kind="pink" style={{ flex: 1 }} onPress={() => setScan(true)} />
-      </View>
-      {busy ? <ActivityIndicator color={C.pink} style={{ marginTop: 10 }} /> : null}
       <Label>Meal</Label>
-      <View style={[s.row, { gap: 6 }]}>{MEALS.map(([k, l]) => <Chip key={k} label={l} on={d.meal === k} onPress={() => set({ meal: k })} />)}</View>
-      <Label>Food</Label>
-      <Field value={d.name} onChangeText={(t) => set({ name: t })} placeholder="e.g. Greek yogurt" maxLength={60} />
-      {filtered.length && !d.calories ? (
-        <View style={[s.row, { gap: 6, marginTop: 8 }]}>
-          {filtered.slice(0, 12).map((f) => (
-            <Pressable key={f.id} onPress={() => fromSaved(f)} onLongPress={() => setSure(f.id)} style={[s.chip, sure === f.id && { borderColor: C.bad }]}>
-              <Text style={s.chipT}>{f.name} · {f.calories}</Text>
-              {sure === f.id ? <Pressable onPress={() => { st.deleteSavedFood(f.id); setSure(null); }}><Icon name="close" size={14} color={C.bad} /></Pressable> : null}
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-      {d.basis ? <Text style={[s.mut, { marginTop: 6 }]}>Nutrition {d.basis}</Text> : null}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {([['calories', 'Calories'], ['protein', 'Protein g'], ['carbs', 'Carbs g'], ['fat', 'Fat g']] as [keyof Draft, string][]).map(([k, l]) => (
-          <View key={k} style={{ flex: 1 }}>
-            <Label>{l}</Label>
-            <Field value={String(d[k])} onChangeText={(t) => set({ [k]: t.replace(/[^0-9.,]/g, '') } as Partial<Draft>)} keyboardType="decimal-pad" placeholder="0" style={{ textAlign: 'center', paddingHorizontal: 4 }} />
+      <View style={[s.row, { gap: 6 }]}>{MEALS.map(([k, l]) => <Chip key={k} label={l} on={meal === k} onPress={() => setMeal(k)} />)}</View>
+
+      {!base ? (
+        <>
+          <Label>Search foods</Label>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Field value={q} onChangeText={setQ} placeholder="e.g. chicken breast, banana…" style={{ flex: 1 }} />
+            <Btn title="Scan" kind="pink" onPress={() => setScan(true)} />
           </View>
-        ))}
-      </View>
-      <Label>Servings</Label>
-      <Stepper value={d.servings} step={0.5} min={0.25} onChange={(v) => set({ servings: v })} />
-      <View style={[s.row, { alignItems: 'center', marginTop: 12, flexWrap: 'nowrap' }]}>
-        <Switch value={d.save} onValueChange={(v) => set({ save: v })} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff" />
+          {searching ? <ActivityIndicator color={C.pink} style={{ marginTop: 10 }} /> : null}
+          {savedMatches.length ? <Text style={s.sec}>YOUR FOODS</Text> : null}
+          {savedMatches.map((f) => <ResultRow key={'s' + f.id} name={f.name} sub={`${f.cal} cal / ${f.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(savedToBase(f))} onDelete={() => st.deleteSavedFood(f.id)} />)}
+          {generic.length ? <Text style={s.sec}>COMMON FOODS</Text> : null}
+          {generic.map((b, i) => <ResultRow key={'g' + i} name={b.name} sub={`${b.cal} cal / ${b.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(b)} />)}
+          {online.length ? <Text style={s.sec}>DATABASE</Text> : null}
+          {online.map((h, i) => <ResultRow key={'o' + i} name={h.name} sub={`${h.cal} cal / ${h.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(hitToBase(h))} />)}
+          {q.trim() && !searching && !savedMatches.length && !generic.length && !online.length ? (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[s.mut, { marginBottom: 8 }]}>No match — enter it by hand (per serving):</Text>
+              <ManualFields manual={manual} setManual={setManual} />
+              <Label>Servings</Label>
+              <Stepper value={amount} step={0.5} min={0.25} onChange={setAmount} />
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <View style={[s.row, { alignItems: 'center', marginTop: 10 }]}>
+            <Text style={[ps_t]}>{base.name.toUpperCase()}</Text>
+            <Btn small title="Change" onPress={() => { setBase(null); }} />
+          </View>
+          <Label>Amount</Label>
+          <View style={[s.row, { alignItems: 'center', gap: 10 }]}>
+            <Stepper value={amount} step={unit === 'g' ? 10 : unit === 'oz' ? 1 : 0.5} min={0} onChange={setAmount} width={70} />
+            <View style={{ flex: 1 }}>
+              <View style={[s.row, { gap: 6 }]}>{unitsFor(base).map((u) => <Chip key={u} label={u} on={unit === u} onPress={() => setUnit(u)} />)}</View>
+            </View>
+          </View>
+          <View style={{ backgroundColor: C.deep, padding: 12, marginTop: 12 }}>
+            <Text style={{ fontFamily: F.cond, fontSize: 36, color: C.pink }}>{totals.calories} <Text style={{ fontSize: 18, color: C.mut }}>cal</Text></Text>
+            <Text style={s.mut}>Protein {totals.protein}g · Carbs {totals.carbs}g · Fat {totals.fat}g</Text>
+            <Text style={[s.mut, { marginTop: 2 }]}>{amountLabel(amount || 0, unit)}{(unit === 'cup' || unit === 'tbsp' || unit === 'tsp') ? ' (approx)' : ''}</Text>
+          </View>
+        </>
+      )}
+
+      <View style={[s.row, { alignItems: 'center', marginTop: 14, flexWrap: 'nowrap' }]}>
+        <Switch value={save} onValueChange={setSave} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff" />
         <Text style={[s.body, { flex: 1 }]}>Save to My foods for quick adding</Text>
       </View>
       <Text style={s.err}>{err}</Text>
-      <Btn title={`Add ${Math.round(num(d.calories) * d.servings)} cal`} kind="pink" onPress={async () => {
-        if (!d.name.trim()) { setErr('Name the food.'); return; }
-        const f: FoodEntry = {
-          id: rid(), day, meal: d.meal, name: d.name.trim(), calories: Math.round(num(d.calories)), protein: Math.round(num(d.protein)),
-          carbs: Math.round(num(d.carbs)), fat: Math.round(num(d.fat)), servings: d.servings, barcode: d.barcode, at: Date.now(),
-        };
-        await st.addFood(f, d.save); onClose(); st.showToast('Added');
-      }} />
+      <Btn title={`Add ${totals.calories} cal`} kind="pink" onPress={add} />
       <Scanner visible={scan} onClose={() => setScan(false)} onCode={onCode} />
     </Sheet>
+  );
+}
+
+const ps_t = { fontFamily: F.condB, fontSize: 20, color: C.ink, flex: 1 } as const;
+function ResultRow({ name, sub, onPress, onDelete }: { name: string; sub: string; onPress: () => void; onDelete?: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: C.pink, padding: 10, marginBottom: 6 }}>
+      <View style={{ flex: 1 }}><Text style={{ fontFamily: F.bodyB, fontSize: 15, color: C.ink }}>{name}</Text><Text style={s.mut}>{sub}</Text></View>
+      {onDelete ? <Pressable onPress={onDelete} hitSlop={8} style={{ padding: 6 }}><Icon name="close" size={16} color={C.mut} /></Pressable> : <Icon name="plus" size={18} color={C.pink} />}
+    </Pressable>
+  );
+}
+function ManualFields({ manual, setManual }: { manual: { cal: string; p: string; c: string; f: string }; setManual: (m: any) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {([['cal', 'Calories'], ['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']] as [keyof typeof manual, string][]).map(([k, l]) => (
+        <View key={k} style={{ flex: 1 }}>
+          <Text style={[s.mut, { marginBottom: 4 }]}>{l}</Text>
+          <Field value={manual[k]} onChangeText={(t) => setManual({ ...manual, [k]: t.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="0" style={{ textAlign: 'center', paddingHorizontal: 4 }} />
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -137,7 +206,8 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const date = new Date(); date.setDate(date.getDate() + offset);
   const day = today(date);
   const entries = Object.values(st.food).filter((f) => f.day === day).sort((a, b) => a.at - b.at);
-  const tot = entries.reduce((a, f) => ({ cal: a.cal + f.calories * f.servings, p: a.p + f.protein * f.servings, c: a.c + f.carbs * f.servings, f: a.f + f.fat * f.servings }), { cal: 0, p: 0, c: 0, f: 0 });
+  const mult = (f: FoodEntry) => f.amount != null ? 1 : (f.servings || 1); // new entries store final totals; old ones used servings
+  const tot = entries.reduce((a, f) => ({ cal: a.cal + f.calories * mult(f), p: a.p + f.protein * mult(f), c: a.c + f.carbs * mult(f), f: a.f + f.fat * mult(f) }), { cal: 0, p: 0, c: 0, f: 0 });
   const goal = st.profile?.calorieGoal || 2000;
   const left = goal - tot.cal;
   return (
@@ -173,15 +243,15 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
       <Btn title="+ Add food" kind="pink" onPress={() => setAdding(true)} style={{ marginBottom: 6 }} />
       {MEALS.map(([k, l]) => {
         const xs = entries.filter((f) => f.meal === k);
-        const cal = xs.reduce((a, f) => a + f.calories * f.servings, 0);
+        const cal = xs.reduce((a, f) => a + f.calories * mult(f), 0);
         return (
           <View key={k}>
             <Text style={s.sec}>{l.toUpperCase()}{xs.length ? ` · ${Math.round(cal)} CAL` : ''}</Text>
             {xs.map((f) => (
               <View key={f.id} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={s.body}>{f.name}{f.servings !== 1 ? ` × ${f.servings}` : ''}</Text>
-                  <Text style={s.mut}>{Math.round(f.calories * f.servings)} cal · P {Math.round(f.protein * f.servings)} · C {Math.round(f.carbs * f.servings)} · F {Math.round(f.fat * f.servings)}</Text>
+                  <Text style={s.body}>{f.name}{f.amount != null ? ` · ${amountLabel(f.amount, f.unit || 'serving')}` : f.servings !== 1 ? ` × ${f.servings}` : ''}</Text>
+                  <Text style={s.mut}>{Math.round(f.calories * mult(f))} cal · P {Math.round(f.protein * mult(f))} · C {Math.round(f.carbs * mult(f))} · F {Math.round(f.fat * mult(f))}</Text>
                 </View>
                 <Pressable onPress={() => st.deleteFood(f.id)} style={{ padding: 8 }} accessibilityLabel={'Remove ' + f.name}><Icon name="close" size={16} color={C.mut} /></Pressable>
               </View>
@@ -189,7 +259,7 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           </View>
         );
       })}
-      <Text style={[s.mut, { marginTop: 14 }]}>Your food log is private — only you can see it. Barcode data from Open Food Facts.</Text>
+      <Text style={[s.mut, { marginTop: 14 }]}>Your food log is private — only you can see it. Database from Open Food Facts.</Text>
       <AddFood visible={adding} day={day} onClose={() => setAdding(false)} />
     </Screen>
   );

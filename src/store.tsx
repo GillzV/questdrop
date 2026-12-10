@@ -52,7 +52,7 @@ type Store = {
   deleteList: (id: string) => Promise<void>;
   saveWorkout: (w: Workout) => Promise<void>;
   deleteWorkout: (id: string) => Promise<void>;
-  addFood: (f: FoodEntry, save?: boolean) => Promise<void>;
+  addFood: (f: FoodEntry, savedBase?: SavedFood | null) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
   deleteSavedFood: (id: string) => Promise<void>;
   isAdmin: boolean;
@@ -435,12 +435,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async saveWorkout(w) { if (code) await api.put(code, 'workouts', w).catch(fail); },
     async deleteWorkout(id) { if (code) await api.del(code, 'workouts', id).catch(fail); },
 
-    async addFood(f, save) {
+    async addFood(f, savedBase) {
       await api.putFood(uid!, 'food', f).catch(fail);
-      if (save) {
-        const s: SavedFood = { id: f.barcode || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || api.rid(), name: f.name, calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat, barcode: f.barcode };
-        await api.putFood(uid!, 'foods', s).catch(() => {});
-      }
+      if (savedBase) await api.putFood(uid!, 'foods', savedBase).catch(() => {});
     },
     async deleteFood(id) { await api.delFood(uid!, 'food', id).catch(fail); },
     async deleteSavedFood(id) { await api.delFood(uid!, 'foods', id).catch(fail); },

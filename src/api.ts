@@ -225,21 +225,40 @@ export function subscribeFood(uid: string, sinceDay: string, onEntries: Listener
   return () => { a(); b(); };
 }
 
+export type FoodHit = { name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number; gramsPerServing: number | null; barcode: string | null; brand: string | null };
+
+function toBase(p: any, barcode: string | null): FoodHit | null {
+  const n = p?.nutriments || {};
+  const servingG = Number(String(p?.serving_quantity ?? '').replace(/[^0-9.]/g, '')) || null;
+  const per100 = n['energy-kcal_100g'] != null;
+  const num = (k: string, suffix: string) => Math.round(Number(n[k + suffix]) || 0);
+  const per: '100g' | 'serving' = per100 ? '100g' : 'serving';
+  const suffix = per100 ? '_100g' : '_serving';
+  const cal = num('energy-kcal', suffix);
+  if (!cal && !n['energy-kcal' + suffix]) return null;
+  return {
+    name: [p.brands?.split(',')[0], p.product_name].filter(Boolean).join(' ').trim() || 'Food',
+    per, cal, p: num('proteins', suffix), c: num('carbohydrates', suffix), f: num('fat', suffix),
+    gramsPerServing: servingG, barcode, brand: p.brands?.split(',')[0] || null,
+  };
+}
+
 /** Looks a barcode up in the free Open Food Facts database. */
-export async function lookupBarcode(code: string) {
-  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_size`, {
-    headers: { 'User-Agent': 'QuestDrop/1.0 (Android app)' },
-  });
+export async function lookupBarcode(code: string): Promise<FoodHit | null> {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_quantity`, { headers: { 'User-Agent': 'QuestDrop/1.3 (Android app)' } });
   const j = await r.json();
   if (j.status !== 1 || !j.product) return null;
-  const p = j.product, n = p.nutriments || {};
-  const perServing = n['energy-kcal_serving'] != null;
-  const get = (k: string) => Math.round(Number(perServing ? n[`${k}_serving`] : n[`${k}_100g`]) || 0);
-  return {
-    name: [p.brands?.split(',')[0], p.product_name].filter(Boolean).join(' ') || 'Scanned food',
-    basis: perServing ? `per serving${p.serving_size ? ' (' + p.serving_size + ')' : ''}` : 'per 100 g',
-    calories: get('energy-kcal'), protein: get('proteins'), carbs: get('carbohydrates'), fat: get('fat'),
-  };
+  return toBase(j.product, code);
+}
+
+/** Text-searches the Open Food Facts database (branded/packaged foods), like MyFitnessPal. */
+export async function searchFoods(q: string): Promise<FoodHit[]> {
+  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=product_name,brands,nutriments,serving_quantity,code`;
+  const r = await fetch(url, { headers: { 'User-Agent': 'QuestDrop/1.3 (Android app; personal use)' } });
+  const j = await r.json();
+  const out: FoodHit[] = [];
+  for (const p of (j.products || [])) { const b = toBase(p, p.code || null); if (b && b.name !== 'Food') out.push(b); }
+  return out;
 }
 
 /* ---------- push notifications via Expo's push service (no server needed) ---------- */

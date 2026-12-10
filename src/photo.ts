@@ -7,12 +7,12 @@ import * as api from './api';
  * Takes or picks a photo and shrinks it to a small JPEG data URI.
  * Photos are stored inside Firestore documents, so no paid Firebase Storage is needed.
  */
-export async function pickPhoto(camera: boolean, max = 640, quality = 0.55): Promise<string | null> {
+export async function pickPhoto(camera: boolean, max = 640, quality = 0.55, edit = false): Promise<string | null> {
   if (camera) {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) return null;
   }
-  const opts: ImagePicker.ImagePickerOptions = { quality: 0.8, mediaTypes: ['images'] };
+  const opts: ImagePicker.ImagePickerOptions = { quality: 0.8, mediaTypes: ['images'], allowsEditing: edit, aspect: [1, 1] };
   const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
   if (r.canceled || !r.assets?.[0]) return null;
   const a = r.assets[0];

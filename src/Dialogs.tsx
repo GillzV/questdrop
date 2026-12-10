@@ -44,7 +44,8 @@ export function ProfileDialog({ visible, first, onClose }: { visible: boolean; f
       <Label hint="optional">Your profile pic</Label>
       <View style={[s.row, { alignItems: 'center' }]}>
         <Avatar color={color} photo={photo} name={name} size={52} />
-        <Btn title="Choose photo" onPress={async () => { const p = await pickPhoto(false, 128, 0.7); if (p) setPhoto(p); }} />
+        <Btn title="Take photo" onPress={async () => { const p = await pickPhoto(true, 256, 0.7, true); if (p) setPhoto(p); }} />
+        <Btn title="Choose &amp; crop" onPress={async () => { const p = await pickPhoto(false, 256, 0.7, true); if (p) setPhoto(p); }} />
         {photo ? <Btn title="Remove" kind="bad" onPress={() => setPhoto('')} /> : null}
       </View>
       {!first && st.code ? (

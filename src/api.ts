@@ -100,7 +100,7 @@ export async function removeMember(gid: string, uid: string) {
 }
 
 /* ---------- generic group collections ---------- */
-export type Col = 'quests' | 'rewards' | 'places' | 'lists' | 'workouts' | 'trips' | 'visits' | 'live' | 'alerts';
+export type Col = 'quests' | 'rewards' | 'places' | 'lists' | 'workouts' | 'trips' | 'visits' | 'live' | 'alerts' | 'foods';
 export const put = <T extends { id: string }>(gid: string, col: Col, o: T) => setDoc(doc(db, 'groups', gid, col, o.id), clean(o));
 export const del = (gid: string, col: Col, id: string) => deleteDoc(doc(db, 'groups', gid, col, id));
 export async function delMany(gid: string, col: Col, ids: string[]) {
@@ -124,14 +124,14 @@ const toMap = (docs: { data: () => DocumentData }[]) => {
 
 /** Live-subscribes to everything in a group. Returns an unsubscribe function. */
 export const HISTORY_DAYS = 14;
-export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists' | 'savedTrips' | 'savedVisits', Listener>> & { members: Listener; alerts?: Listener }, onError: (e: Error) => void) {
+export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists' | 'savedTrips' | 'savedVisits' | 'groupFoods', Listener>> & { members: Listener; alerts?: Listener }, onError: (e: Error) => void) {
   const g = (c: string) => collection(db, 'groups', gid, c);
   const since = Date.now() - 1000 * 60 * 60 * 24 * 60; // last 60 days of history
   const offs = [
     onSnapshot(doc(db, 'groups', gid), (s) => on.meta(s.exists() ? (s.data() as GroupMeta) : null), onError),
     onSnapshot(g('members'), (s) => on.members(toMap(s.docs)), onError),
   ];
-  const sub = (key: Col | 'myLists' | 'savedTrips' | 'savedVisits', q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
+  const sub = (key: Col | 'myLists' | 'savedTrips' | 'savedVisits' | 'groupFoods', q: ReturnType<typeof query> | ReturnType<typeof collection>) => {
     const f = on[key];
     if (f) offs.push(onSnapshot(q as any, (s: any) => f(toMap(s.docs)), () => {}));
   };
@@ -147,6 +147,7 @@ export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMe
   sub('savedTrips', query(g('trips'), where('saved', '==', true)));
   sub('savedVisits', query(g('visits'), where('saved', '==', true)));
   sub('live', g('live'));
+  sub('groupFoods', g('foods'));
   offs.push(onSnapshot(query(g('alerts'), where('to', '==', uid), where('at', '>=', Date.now() - 60000)), (sn) => { (on as any).alerts?.(toMap((sn as any).docs)); }, () => {}));
   return () => offs.forEach((f) => f());
 }

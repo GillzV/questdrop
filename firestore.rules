@@ -124,6 +124,13 @@ service cloud.firestore {
         allow write: if isMember(groupId) && request.auth.uid == memberId;
       }
 
+      match /foods/{id} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId) && request.resource.data.by == request.auth.uid;
+        allow update: if isMember(groupId);
+        allow delete: if isMember(groupId) && (resource.data.by == request.auth.uid || isOwner(groupId));
+      }
+
       match /alerts/{alertId} {
         // Pings: any admin. Virus prank: owner only. Never to someone who opted out.
         allow read: if isMember(groupId);

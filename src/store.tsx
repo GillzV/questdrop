@@ -23,7 +23,7 @@ type Store = {
   code: string | null; meta: GroupMeta | null;
   members: Map_<Member>; quests: Map_<Quest>; rewards: Map_<Reward>; places: Map_<Place>;
   lists: Map_<Checklist>; workouts: Map_<Workout>; trips: Map_<Trip>; visits: Map_<Visit>; live: Map_<Live>;
-  food: Map_<FoodEntry>; savedFoods: Map_<SavedFood>;
+  food: Map_<FoodEntry>; savedFoods: Map_<SavedFood>; groupFoods: Map_<SavedFood>;
   myLoc: LatLng | null; tracking: boolean; seenAt: number; toast: Toast;
   showToast: (t: string) => void;
   name: (id: string | null | undefined) => string;
@@ -53,6 +53,8 @@ type Store = {
   saveWorkout: (w: Workout) => Promise<void>;
   deleteWorkout: (id: string) => Promise<void>;
   addFood: (f: FoodEntry, savedBase?: SavedFood | null) => Promise<void>;
+  saveGroupFood: (b: SavedFood) => Promise<void>;
+  deleteGroupFood: (id: string) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
   deleteSavedFood: (id: string) => Promise<void>;
   isAdmin: boolean;
@@ -128,6 +130,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [live, setLive] = useState<Map_<Live>>({});
   const [food, setFood] = useState<Map_<FoodEntry>>({});
   const [savedFoods, setSavedFoods] = useState<Map_<SavedFood>>({});
+  const [groupFoods, setGroupFoods] = useState<Map_<SavedFood>>({});
   const [myLoc, setMyLoc] = useState<LatLng | null>(null);
   const [isTracking, setIsTracking] = useState(false);
   const [incomingAlert, setIncomingAlert] = useState<Alert | null>(null);
@@ -153,7 +156,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const clearGroup = () => {
     setMeta(null); setMembers({}); setQuests({}); setRewards({}); setPlaces({}); setPubLists({}); setMyLists({});
-    setWorkouts({}); setTrips({}); setVisits({}); setSavedTrips({}); setSavedVisits({}); setLive({});
+    setWorkouts({}); setTrips({}); setVisits({}); setSavedTrips({}); setSavedVisits({}); setLive({}); setGroupFoods({});
   };
   const stopGroup = useCallback(() => {
     unsub.current?.(); unsub.current = null; setCode(null); clearGroup();
@@ -170,6 +173,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       members: setMembers, quests: setQuests, rewards: setRewards, places: setPlaces, lists: setPubLists, myLists: setMyLists,
       workouts: setWorkouts, trips: setTrips, visits: setVisits, savedTrips: setSavedTrips, savedVisits: setSavedVisits, live: setLive,
+      groupFoods: (rows) => setGroupFoods(rows as Map_<SavedFood>),
       alerts: (rows) => {
         const now = Date.now();
         const fresh = Object.values(rows as Record<string, Alert>)
@@ -291,7 +295,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }), [uid]);
 
   const value: Store = useMemo(() => ({
-    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods,
+    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods,
     myLoc, tracking: isTracking, seenAt, toast, showToast, name,
 
     async saveProfile(p) {
@@ -441,6 +445,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     async deleteFood(id) { await api.delFood(uid!, 'food', id).catch(fail); },
     async deleteSavedFood(id) { await api.delFood(uid!, 'foods', id).catch(fail); },
+    async saveGroupFood(b) { if (code) await api.put(code, 'foods', { ...b, by: uid! }).catch(fail); },
+    async deleteGroupFood(id) { if (code) await api.del(code, 'foods', id).catch(fail); },
 
     isAdmin,
     incomingAlert,

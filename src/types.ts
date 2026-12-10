@@ -119,6 +119,7 @@ export type SavedFood = {
   cal: number; p: number; c: number; f: number;
   gramsPerServing?: number | null;
   barcode: string | null;
+  by?: string;
 };
 
 export type TrackPoint = { lat: number; lng: number; t: number; mph: number };

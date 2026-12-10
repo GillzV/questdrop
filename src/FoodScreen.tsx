@@ -53,6 +53,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
   const [amount, setAmount] = useState(1);
   const [unit, setUnit] = useState('serving');
   const [save, setSave] = useState(true);
+  const [shareGroup, setShareGroup] = useState(false);
   const [manual, setManual] = useState<{ cal: string; p: string; c: string; f: string }>({ cal: '', p: '', c: '', f: '' });
   const [scan, setScan] = useState(false);
   const [err, setErr] = useState('');
@@ -60,7 +61,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
 
   useEffect(() => {
     if (!visible) return;
-    setMeal(guessMeal()); setQ(''); setOnline([]); setBase(null); setAmount(1); setUnit('serving'); setSave(true); setManual({ cal: '', p: '', c: '', f: '' }); setErr('');
+    setMeal(guessMeal()); setQ(''); setOnline([]); setBase(null); setAmount(1); setUnit('serving'); setSave(true); setShareGroup(false); setManual({ cal: '', p: '', c: '', f: '' }); setErr('');
   }, [visible]);
 
   // Debounced online database search while typing.
@@ -78,6 +79,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
   const pick = (b: FoodBase) => { setBase(b); setUnit(defaultUnit(b)); setAmount(1); setErr(''); };
   const savedMatches = Object.values(st.savedFoods).filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
   const generic = searchGeneric(q);
+  const groupMatches = Object.values(st.groupFoods).filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8);
 
   const onCode = async (code: string) => {
     setScan(false); setSearching(true); setErr('');
@@ -101,8 +103,10 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
     }
     const t = scale(b, amt || 0, un);
     const entry: FoodEntry = { id: rid(), day, meal, name: b.name, calories: t.calories, protein: t.protein, carbs: t.carbs, fat: t.fat, servings: 1, amount: amt, unit: un, barcode: b.barcode || null, at: Date.now() };
-    const savedBase: SavedFood | null = save ? { id: b.barcode || b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || rid(), name: b.name, per: b.per, cal: b.cal, p: b.p, c: b.c, f: b.f, gramsPerServing: b.gramsPerServing ?? null, barcode: b.barcode || null } : null;
-    await st.addFood(entry, savedBase); onClose(); st.showToast('Added');
+    const baseSave: SavedFood = { id: b.barcode || b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || rid(), name: b.name, per: b.per, cal: b.cal, p: b.p, c: b.c, f: b.f, gramsPerServing: b.gramsPerServing ?? null, barcode: b.barcode || null };
+    await st.addFood(entry, save ? baseSave : null);
+    if (shareGroup) await st.saveGroupFood(baseSave);
+    onClose(); st.showToast(shareGroup ? 'Added & shared with group' : 'Added');
   };
 
   return (
@@ -120,6 +124,8 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
           {searching ? <ActivityIndicator color={C.pink} style={{ marginTop: 10 }} /> : null}
           {savedMatches.length ? <Text style={s.sec}>YOUR FOODS</Text> : null}
           {savedMatches.map((f) => <ResultRow key={'s' + f.id} name={f.name} sub={`${f.cal} cal / ${f.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(savedToBase(f))} onDelete={() => st.deleteSavedFood(f.id)} />)}
+          {groupMatches.length ? <Text style={s.sec}>GROUP FOODS</Text> : null}
+          {groupMatches.map((f) => <ResultRow key={'gr' + f.id} name={f.name} sub={`${f.cal} cal / ${f.per === '100g' ? '100g' : 'serving'} · shared`} onPress={() => pick(savedToBase(f))} onDelete={f.by === st.uid || st.meta?.owner === st.uid ? () => st.deleteGroupFood(f.id) : undefined} />)}
           {generic.length ? <Text style={s.sec}>COMMON FOODS</Text> : null}
           {generic.map((b, i) => <ResultRow key={'g' + i} name={b.name} sub={`${b.cal} cal / ${b.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(b)} />)}
           {online.length ? <Text style={s.sec}>DATABASE</Text> : null}
@@ -156,7 +162,11 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
 
       <View style={[s.row, { alignItems: 'center', marginTop: 14, flexWrap: 'nowrap' }]}>
         <Switch value={save} onValueChange={setSave} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff" />
-        <Text style={[s.body, { flex: 1 }]}>Save to My foods for quick adding</Text>
+        <Text style={[s.body, { flex: 1 }]}>Save to My foods (just you)</Text>
+      </View>
+      <View style={[s.row, { alignItems: 'center', marginTop: 8, flexWrap: 'nowrap' }]}>
+        <Switch value={shareGroup} onValueChange={setShareGroup} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff" />
+        <Text style={[s.body, { flex: 1 }]}>Share as a group common food (everyone can use it)</Text>
       </View>
       <Text style={s.err}>{err}</Text>
       <Btn title={`Add ${totals.calories} cal`} kind="pink" onPress={add} />

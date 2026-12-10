@@ -82,6 +82,14 @@ Turn it on in your profile (tap your picture). Android will ask for location **"
 ### Notifications
 New quests, submitted quests, approvals/denials, completed quests, unlocked/claimed/given rewards. Push needs step 4 above (google-services.json + FCM key).
 
+
+### Admins & alerts
+- The **owner** can make anyone an **admin** (tap the group name → each member has **Make admin**).
+- **Admins** get an **Alerts** tile in the More tab: tap a member to send a loud **“look at your phone”** ping — it takes over their screen with an alarm and vibration, even with the app closed.
+- **Secret prank (owner only):** set a secret code in Alerts → Set code. Then **long-press the group name** on the map, type your code, and pick someone. Fires a full-screen red alarm for 5 seconds.
+- **Opt out:** anyone can turn off alerts in their profile (the “look at your phone” toggle). That’s respected for everyone, owner included.
+- Alerts firing while the app is fully closed needs push set up (step 4 of this README). While the app is open or in the background they fire instantly.
+
 ### Updating the security rules
 Whenever `firestore.rules` changes, run from this folder:
 ```bash

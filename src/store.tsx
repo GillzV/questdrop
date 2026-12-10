@@ -9,7 +9,7 @@ import * as api from './api';
 import * as tracking from './tracking';
 import { uploadVideo, PickedVideo } from './photo';
 import type {
-  Checklist, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, Trip, Visit, Workout,
+  Alert, AlertKind, Checklist, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, Trip, Visit, Workout,
 } from './types';
 import { kindOf } from './kinds';
 
@@ -55,6 +55,13 @@ type Store = {
   addFood: (f: FoodEntry, save?: boolean) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
   deleteSavedFood: (id: string) => Promise<void>;
+  isAdmin: boolean;
+  incomingAlert: Alert | null;
+  clearAlert: () => void;
+  sendAlert: (to: string, kind: AlertKind) => Promise<string | null>;
+  setAdmin: (id: string, on: boolean) => Promise<void>;
+  setAlertsOff: (off: boolean) => Promise<void>;
+  setTrollCode: (code: string) => Promise<void>;
   setSharing: (on: boolean) => Promise<string | null>;
   pausedUntil: number;
   pauseHistory: (ms: number | null) => Promise<void>; // null = resume, Infinity = until resumed
@@ -77,6 +84,7 @@ async function getPushToken(): Promise<string | null> {
     if (!Device.isDevice) return null;
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('quests', { name: 'Quests', importance: Notifications.AndroidImportance.HIGH, lightColor: '#f49ac1' });
+      await Notifications.setNotificationChannelAsync('alerts', { name: 'Urgent alerts', importance: Notifications.AndroidImportance.MAX, lightColor: '#ff0000', vibrationPattern: [0, 600, 200, 600], bypassDnd: true });
     }
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
@@ -121,6 +129,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [savedFoods, setSavedFoods] = useState<Map_<SavedFood>>({});
   const [myLoc, setMyLoc] = useState<LatLng | null>(null);
   const [isTracking, setIsTracking] = useState(false);
+  const [incomingAlert, setIncomingAlert] = useState<Alert | null>(null);
+  const shownAlerts = useRef<Set<string>>(new Set());
   const [seenAt, setSeenAt] = useState(Date.now());
   const [toast, setToast] = useState<Toast>(null);
   const unsub = useRef<null | (() => void)>(null);
@@ -134,6 +144,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const visits = useMemo(() => ({ ...recentVisits, ...savedVisits }), [recentVisits, savedVisits]);
   const BIG = 8.64e15;
   const pausedUntil = profile?.historyPausedUntil && profile.historyPausedUntil > Date.now() ? profile.historyPausedUntil : 0;
+  const isAdmin = !!(meta && uid && (meta.owner === uid || (meta.admins || []).includes(uid)));
 
   const clearGroup = () => {
     setMeta(null); setMembers({}); setQuests({}); setRewards({}); setPlaces({}); setPubLists({}); setMyLists({});
@@ -154,6 +165,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       members: setMembers, quests: setQuests, rewards: setRewards, places: setPlaces, lists: setPubLists, myLists: setMyLists,
       workouts: setWorkouts, trips: setTrips, visits: setVisits, savedTrips: setSavedTrips, savedVisits: setSavedVisits, live: setLive,
+      alerts: (rows) => {
+        const now = Date.now();
+        const fresh = Object.values(rows as Record<string, Alert>)
+          .filter((a) => a && a.to === me && now - a.at < 45000 && !shownAlerts.current.has(a.id))
+          .sort((x, y) => y.at - x.at)[0];
+        if (fresh) {
+          shownAlerts.current.add(fresh.id);
+          setIncomingAlert(fresh);
+          api.del(gid, 'alerts', fresh.id).catch(() => {});
+        }
+      },
     }, () => { stopGroup(); showToast('You no longer have access to that group'); });
   }, [showToast, stopGroup]);
 
@@ -413,6 +435,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async deleteFood(id) { await api.delFood(uid!, 'food', id).catch(fail); },
     async deleteSavedFood(id) { await api.delFood(uid!, 'foods', id).catch(fail); },
 
+    isAdmin,
+    incomingAlert,
+    clearAlert: () => setIncomingAlert(null),
+    async sendAlert(to, kind) {
+      if (!code) return 'Join a group first.';
+      const target = members[to];
+      if (!target) return 'Can\u2019t find that person.';
+      if (target.alertsOff) return target.name + ' has alerts turned off.';
+      if (kind === 'virus' && meta?.owner !== uid) return 'Only the group owner can do that.';
+      if (kind === 'ping' && !isAdmin) return 'Admins only.';
+      try {
+        await api.sendAlert(code, { id: api.rid(), to, by: uid!, kind, at: Date.now() });
+      } catch { return 'Couldn\u2019t send (they may have alerts off).'; }
+      api.sendPush([target.pushToken], kind === 'virus' ? '\u26a0 SYSTEM ALERT' : ('\ud83d\udc40 ' + (profile?.name || 'Someone') + ' needs you'),
+        kind === 'virus' ? 'Threat detected on this device' : 'LOOK AT YOUR PHONE \u2014 tap to open', 'alerts');
+      return null;
+    },
+    async setAdmin(id, on) {
+      if (!code || !meta || meta.owner !== uid) return;
+      const admins = new Set(meta.admins || []);
+      if (on) admins.add(id); else admins.delete(id);
+      await api.setAdmins(code, [...admins]).catch(fail);
+    },
+    async setAlertsOff(off) {
+      if (code && members[uid!]) await api.saveMember(code, { ...members[uid!], alertsOff: off }).catch(fail);
+    },
+    async setTrollCode(c) { await saveProfileRaw({ ...profile!, trollCode: c }).catch(fail); },
     async setSharing(on) {
       if (!code) return 'Join a group first.';
       if (on) {
@@ -453,7 +502,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       await api.put(code, 'places', p).catch(fail);
     },
   }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods,
-    myLoc, isTracking, seenAt, toast, showToast, name, fail, pausedUntil, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
+    myLoc, isTracking, incomingAlert, isAdmin, seenAt, toast, showToast, name, fail, pausedUntil, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

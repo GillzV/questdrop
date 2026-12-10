@@ -11,7 +11,7 @@ import type { Place, Quest, Reward } from './types';
 
 export type Tab = 'all' | 'mine' | 'places' | 'rewards' | 'more';
 export const TABS: [Tab, string, string][] = [['all', 'list', 'All'], ['mine', 'user', 'Mine'], ['places', 'house', 'Places'], ['rewards', 'star', 'Rewards'], ['more', 'plus', 'More']];
-export type HubScreen = 'lists' | 'gym' | 'food' | 'drives' | 'history' | 'boards';
+export type HubScreen = 'lists' | 'gym' | 'food' | 'drives' | 'history' | 'boards' | 'alerts';
 
 const byNew = <T extends { created: number }>(a: T[]) => a.sort((x, y) => y.created - x.created);
 
@@ -234,6 +234,7 @@ const HUB: [HubScreen, string, string, string][] = [
 ];
 function MoreTab({ onScreen }: { onScreen: (h: HubScreen) => void }) {
   const st = useStore();
+  const tiles = st.isAdmin ? [...HUB, ['alerts', 'camera', 'Alerts', 'Ping anyone to their phone'] as [HubScreen, string, string, string]] : HUB;
   return (
     <>
       {!st.tracking ? (
@@ -242,7 +243,7 @@ function MoreTab({ onScreen }: { onScreen: (h: HubScreen) => void }) {
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {HUB.map(([k, icon, t, sub]) => (
+        {tiles.map(([k, icon, t, sub]) => (
           <Pressable key={k} style={ps.tile} onPress={() => onScreen(k)}>
             <Icon name={icon} size={28} color={C.pink} />
             <Text style={[ps.t, { marginTop: 8 }]}>{t.toUpperCase()}</Text>

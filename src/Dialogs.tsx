@@ -57,6 +57,16 @@ export function ProfileDialog({ visible, first, onClose }: { visible: boolean; f
           </View>
         </>
       ) : null}
+      {!first && st.code ? (
+        <>
+          <Label>Alerts</Label>
+          <View style={[s.row, { alignItems: 'center', backgroundColor: C.nav, padding: 12, flexWrap: 'nowrap' }]}>
+            <Text style={[s.body, { flex: 1, fontSize: 15 }]}>Allow “look at your phone” alerts from the group. These take over your screen with a loud sound to get your attention.</Text>
+            <Switch value={!st.members[st.uid || '']?.alertsOff} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff"
+              onValueChange={(v) => { st.setAlertsOff(!v); st.showToast(v ? 'Alerts on' : 'Alerts off'); }} />
+          </View>
+        </>
+      ) : null}
       <Text style={s.err}>{err}</Text>
       <Btn title={first ? 'Next' : 'Save'} kind="pink" onPress={save} disabled={busy} />
     </Sheet>
@@ -158,11 +168,15 @@ export function GroupDialog({ visible, onClose, onStart }: { visible: boolean; o
           <Avatar color={m.color} photo={m.photo} name={m.name} size={34} />
           <Text style={[s.body, { flex: 1 }]}>{m.name}{m.id === st.meta?.owner ? ' · owner' : ''}{m.id === st.uid ? ' (you)' : ''}</Text>
           {isOwner && m.id !== st.uid ? (
-            <Btn small kind="bad" title={sure === m.id ? 'Sure?' : 'Remove'} onPress={() => {
-              if (sure !== m.id) { setSure(m.id); return; }
-              st.removeMember(m.id); setSure(null); st.showToast(m.name + ' removed — they can’t rejoin');
-            }} />
-          ) : null}
+            <View style={{ gap: 6, alignItems: 'flex-end' }}>
+              <Btn small kind={(st.meta?.admins || []).includes(m.id) ? 'ok' : 'line'} title={(st.meta?.admins || []).includes(m.id) ? 'Admin ✓' : 'Make admin'}
+                onPress={() => st.setAdmin(m.id, !(st.meta?.admins || []).includes(m.id))} />
+              <Btn small kind="bad" title={sure === m.id ? 'Sure?' : 'Remove'} onPress={() => {
+                if (sure !== m.id) { setSure(m.id); return; }
+                st.removeMember(m.id); setSure(null); st.showToast(m.name + ' removed — they can’t rejoin');
+              }} />
+            </View>
+          ) : (st.meta?.admins || []).includes(m.id) ? <Text style={s.mut}>admin</Text> : null}
         </View>
       ))}
       <View style={[s.row, { marginTop: 14 }]}>

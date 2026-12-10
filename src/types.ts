@@ -27,7 +27,8 @@ export type Member = {
   house: House | null; // legacy
   pushToken: string | null;
   joined: number;
-  invite?: string | null; // invite code used to join (checked by security rules)
+  invite?: string | null;
+  alertsOff?: boolean; // member opted out of pings/pranks // invite code used to join (checked by security rules)
 };
 
 export type QuestStatus = 'open' | 'submitted' | 'done';
@@ -71,7 +72,7 @@ export type Reward = {
   created: number;
 };
 
-export type GroupMeta = { code: string; name: string; owner: string; banned: string[]; created: number };
+export type GroupMeta = { code: string; name: string; owner: string; banned: string[]; admins?: string[]; created: number };
 
 export type Invite = { code: string; groupId: string; groupName: string; createdBy: string; expiresAt: number };
 
@@ -85,7 +86,8 @@ export type Profile = {
   unit?: 'lb' | 'kg';
   calorieGoal?: number;
   shareLocation?: boolean;
-  historyPausedUntil?: number | null; // 0/null = recording; Infinity-like big number = until resumed
+  historyPausedUntil?: number | null;
+  trollCode?: string | null; // owner's secret code to fire the virus prank // 0/null = recording; Infinity-like big number = until resumed
 };
 
 export type ChecklistItem = { id: string; text: string; done: boolean; by: string };
@@ -124,4 +126,6 @@ export type Trip = {
   savedName?: string | null;
 };
 export type Visit = { id: string; by: string; latitude: number; longitude: number; placeId: string | null; arrivedAt: number; leftAt: number | null; saved?: boolean; savedName?: string | null };
+export type AlertKind = 'ping' | 'virus';
+export type Alert = { id: string; to: string; by: string; kind: AlertKind; at: number };
 export type Live = { id: string; latitude: number; longitude: number; mph: number; at: number; battery: number | null; driving: boolean };

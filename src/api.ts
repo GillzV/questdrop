@@ -98,7 +98,7 @@ export async function removeMember(gid: string, uid: string) {
 }
 
 /* ---------- generic group collections ---------- */
-export type Col = 'quests' | 'rewards' | 'places' | 'lists' | 'workouts' | 'trips' | 'visits' | 'live';
+export type Col = 'quests' | 'rewards' | 'places' | 'lists' | 'workouts' | 'trips' | 'visits' | 'live' | 'alerts';
 export const put = <T extends { id: string }>(gid: string, col: Col, o: T) => setDoc(doc(db, 'groups', gid, col, o.id), clean(o));
 export const del = (gid: string, col: Col, id: string) => deleteDoc(doc(db, 'groups', gid, col, id));
 export async function delMany(gid: string, col: Col, ids: string[]) {
@@ -108,6 +108,8 @@ export async function delMany(gid: string, col: Col, ids: string[]) {
     await b.commit();
   }
 }
+export const setAdmins = (gid: string, admins: string[]) => updateDoc(doc(db, 'groups', gid), { admins });
+export const sendAlert = (gid: string, a: { id: string; to: string; by: string; kind: string; at: number }) => setDoc(doc(db, 'groups', gid, 'alerts', a.id), a);
 export const joinPlace = (gid: string, pid: string, uid: string) => updateDoc(doc(db, 'groups', gid, 'places', pid), { members: arrayUnion(uid) });
 export const leavePlace = (gid: string, pid: string, uid: string) => updateDoc(doc(db, 'groups', gid, 'places', pid), { members: arrayRemove(uid) });
 
@@ -120,7 +122,7 @@ const toMap = (docs: { data: () => DocumentData }[]) => {
 
 /** Live-subscribes to everything in a group. Returns an unsubscribe function. */
 export const HISTORY_DAYS = 14;
-export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists' | 'savedTrips' | 'savedVisits', Listener>> & { members: Listener }, onError: (e: Error) => void) {
+export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMeta | null) => void } & Partial<Record<Col | 'myLists' | 'savedTrips' | 'savedVisits', Listener>> & { members: Listener; alerts?: Listener }, onError: (e: Error) => void) {
   const g = (c: string) => collection(db, 'groups', gid, c);
   const since = Date.now() - 1000 * 60 * 60 * 24 * 60; // last 60 days of history
   const offs = [
@@ -143,6 +145,7 @@ export function subscribeGroup(gid: string, uid: string, on: { meta: (m: GroupMe
   sub('savedTrips', query(g('trips'), where('saved', '==', true)));
   sub('savedVisits', query(g('visits'), where('saved', '==', true)));
   sub('live', g('live'));
+  offs.push(onSnapshot(query(g('alerts'), where('to', '==', uid), where('at', '>=', Date.now() - 60000)), (sn) => { (on as any).alerts?.(toMap((sn as any).docs)); }, () => {}));
   return () => offs.forEach((f) => f());
 }
 
@@ -228,14 +231,14 @@ export async function lookupBarcode(code: string) {
 }
 
 /* ---------- push notifications via Expo's push service (no server needed) ---------- */
-export async function sendPush(tokens: (string | null | undefined)[], title: string, body: string) {
+export async function sendPush(tokens: (string | null | undefined)[], title: string, body: string, channelId = 'quests') {
   const to = [...new Set(tokens.filter((t): t is string => !!t && t.startsWith('ExponentPushToken')))];
   if (!to.length) return;
   try {
     await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify(to.map((t) => ({ to: t, title, body, sound: 'default', channelId: 'quests' }))),
+      body: JSON.stringify(to.map((t) => ({ to: t, title, body, sound: 'default', channelId, priority: 'high' }))),
     });
   } catch { /* best effort */ }
 }

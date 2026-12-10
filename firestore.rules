@@ -19,6 +19,12 @@ service cloud.firestore {
     function isOwner(groupId) {
       return isSignedIn() && groupDoc(groupId).owner == request.auth.uid;
     }
+    function isAdmin(groupId) {
+      return isOwner(groupId) || (isMember(groupId) && (request.auth.uid in groupDoc(groupId).get('admins', [])));
+    }
+    function alertsOn(groupId, who) {
+      return get(/databases/$(database)/documents/groups/$(groupId)/members/$(who)).data.get('alertsOff', false) != true;
+    }
     function validInvite(groupId, code) {
       return code is string
         && get(/databases/$(database)/documents/invites/$(code)).data.groupId == groupId
@@ -116,6 +122,18 @@ service cloud.firestore {
       match /live/{memberId} {
         allow read: if isMember(groupId);
         allow write: if isMember(groupId) && request.auth.uid == memberId;
+      }
+
+      match /alerts/{alertId} {
+        // Pings: any admin. Virus prank: owner only. Never to someone who opted out.
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.to != request.auth.uid
+          && alertsOn(groupId, request.resource.data.to)
+          && ((request.resource.data.kind == 'ping' && isAdmin(groupId))
+            || (request.resource.data.kind == 'virus' && isOwner(groupId)));
+        allow delete: if isMember(groupId) && (resource.data.to == request.auth.uid || resource.data.by == request.auth.uid);
       }
 
       match /media/{mediaId} {

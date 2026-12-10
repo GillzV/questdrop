@@ -13,6 +13,7 @@ import { StoreProvider, useStore } from './src/store';
 import { MapScreen } from './src/MapScreen';
 import { ProfileDialog, StartDialog } from './src/Dialogs';
 import { Toast } from './src/ui';
+import { AlertOverlay } from './src/AlertOverlay';
 import { C, F } from './src/theme';
 import { isConfigured } from './src/firebaseConfig';
 
@@ -27,7 +28,7 @@ function Root() {
   if (st.error) return <Message title="Can’t connect" text={st.error} />;
   if (!st.profile?.name) return <Backdrop><ProfileDialog visible first onClose={() => {}} /></Backdrop>;
   if (!st.code) return <Backdrop><StartDialog visible locked onClose={() => {}} /><Toast /></Backdrop>;
-  return <MapScreen />;
+  return <><MapScreen /><AlertOverlay /></>;
 }
 
 const Backdrop = ({ children }: { children: React.ReactNode }) => (

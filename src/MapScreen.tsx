@@ -18,6 +18,7 @@ import { FoodScreen } from './FoodScreen';
 import { DrivesScreen } from './DrivesScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { BoardsScreen } from './BoardsScreen';
+import { AlertsScreen, TrollSheet } from './AlertsScreen';
 import { rid } from './api';
 import { ClusterPin, Cluster, clusterPeople, PeopleList, PeopleStrip, Person, PersonSheet } from './People';
 import { Poi, PoiSheet, SearchSheet } from './Poi';
@@ -87,6 +88,7 @@ export function MapScreen() {
   const [crowd, setCrowd] = useState<Cluster | null>(null);
   const [historyWho, setHistoryWho] = useState<string | null>(null);
   const [found, setFound] = useState<string | null>(null);
+  const [troll, setTroll] = useState(false);
   const centered = useRef(false);
   const me = st.members[st.uid || ''];
   const home = myHomePlace(st.places, st.uid);
@@ -218,7 +220,7 @@ export function MapScreen() {
       </Map>
 
       <View style={[ms.top, { paddingTop: ins.top + 10 }]}>
-        <Pressable style={ms.gpill} onPress={() => setDlg('group')} accessibilityLabel="Group and invites">
+        <Pressable style={ms.gpill} onPress={() => setDlg('group')} onLongPress={() => { if (st.meta?.owner === st.uid) setTroll(true); }} delayLongPress={600} accessibilityLabel="Group and invites">
           <View style={ms.sq}><Text style={ms.sqT}>{(st.meta?.name || 'Q')[0].toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}>
             <Text style={ms.gName} numberOfLines={1}>{(st.meta?.name || 'Group').toUpperCase()}</Text>
@@ -301,6 +303,7 @@ export function MapScreen() {
       {hub === 'drives' ? <DrivesScreen onBack={() => setHub(null)} /> : null}
       {hub === 'history' ? <HistoryScreen key={historyWho || 'me'} initialWho={historyWho} onBack={() => { setHub(null); setHistoryWho(null); }} /> : null}
       {hub === 'boards' ? <BoardsScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'alerts' ? <AlertsScreen onBack={() => setHub(null)} /> : null}
 
       <QuestCard id={card} inHouse={!!placeOpen} onClose={() => setCard(null)} onComplete={(q) => setProofQ(q)}
         onShowMap={(q) => { setPlaceOpen(null); setHub(null); setTab(null); fly({ latitude: q.latitude!, longitude: q.longitude! }); }}
@@ -309,6 +312,7 @@ export function MapScreen() {
       <PersonSheet person={person} onClose={() => setPerson(null)} onShow={(p) => fly({ latitude: p.lat, longitude: p.lng }, 17)}
         onHistory={(id) => { setHistoryWho(id); setHub('history'); }} />
       <PeopleList cluster={crowd} onClose={() => setCrowd(null)} onPick={(p) => { setCrowd(null); setPerson(p); }} />
+      <TrollSheet visible={troll} onClose={() => setTroll(false)} />
       <PoiSheet poi={poi} onClose={() => setPoi(null)} onQuest={questAtPoi} />
       <SearchSheet visible={search} bounds={bounds} onClose={() => setSearch(false)}
         onPick={(p) => { setSearch(false); fly({ latitude: p.lat, longitude: p.lng }, 17); setPoi(p); }} />

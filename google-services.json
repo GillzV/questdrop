@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "722385508922",
+    "firebase_url": "https://questdrop-5ff07-default-rtdb.firebaseio.com",
+    "project_id": "questdrop-5ff07",
+    "storage_bucket": "questdrop-5ff07.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:722385508922:android:f3483ba941743b4571f303",
+        "android_client_info": {
+          "package_name": "com.questdrop.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "722385508922-armg8bq52vf3kp2t4nldphn4bv4r7s88.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBqyfFac9wdlOnVghr-XHU9zpijo8IN4Zo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "722385508922-armg8bq52vf3kp2t4nldphn4bv4r7s88.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

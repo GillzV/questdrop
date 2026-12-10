@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quest Drop",
     "slug": "questdrop",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -27,7 +27,8 @@
         "VIBRATE"
       ],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 1
+      "versionCode": 1,
+      "googleServicesFile": "./google-services.json"
     },
     "ios": {
       "supportsTablet": false,

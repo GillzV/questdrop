@@ -45,13 +45,13 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.code == code
         && isMember(request.resource.data.groupId)
-        && request.resource.data.expiresAt <= request.time.toMillis() + 360000;
+        && request.resource.data.expiresAt <= request.time.toMillis() + 900000;
       allow update: if isSignedIn()
         && resource.data.expiresAt < request.time.toMillis()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.code == code
         && isMember(request.resource.data.groupId)
-        && request.resource.data.expiresAt <= request.time.toMillis() + 360000;
+        && request.resource.data.expiresAt <= request.time.toMillis() + 900000;
       allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
     }
 

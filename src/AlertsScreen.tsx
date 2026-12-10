@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Avatar, Btn, Card, Field, Label, Screen, Sheet, s } from './ui';
+import { Avatar, Btn, Card, Chip, Field, Label, Screen, Sheet, s } from './ui';
 import { C, F } from './theme';
 import { useStore } from './store';
 import type { Member } from './types';
@@ -58,10 +58,38 @@ export function TrollSheet({ visible, onClose }: { visible: boolean; onClose: ()
   );
 }
 
+const PING_PRESETS = ['Where are you?', 'Call me', 'Come downstairs', 'Answer your phone', 'Come here', 'Text me back', 'Are you okay?'];
+function PingSheet({ to, onClose }: { to: string | null; onClose: () => void }) {
+  const st = useStore();
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (to) setMsg(''); }, [to]);
+  if (!to) return null;
+  const m = st.members[to];
+  const send = async () => {
+    setBusy(true);
+    const e = await st.sendAlert(to, 'ping', msg.trim());
+    setBusy(false);
+    onClose();
+    st.showToast(e || 'Ping sent \ud83d\udce3');
+  };
+  return (
+    <Sheet visible={!!to} onClose={onClose} eyebrow="Ping" title={'Ping ' + (m?.name || '')}>
+      <Label hint="optional">Message</Label>
+      <Field value={msg} onChangeText={setMsg} placeholder="Leave blank for just the alarm" maxLength={120} multiline />
+      <View style={[s.row, { gap: 6, marginTop: 8 }]}>
+        {PING_PRESETS.map((x) => <Chip key={x} label={x} on={msg === x} onPress={() => setMsg(x)} />)}
+      </View>
+      <Btn title={busy ? 'Sending\u2026' : '\ud83d\udce3 Send ping'} kind="pink" style={{ marginTop: 16 }} disabled={busy} onPress={send} />
+    </Sheet>
+  );
+}
+
 export function AlertsScreen({ onBack }: { onBack: () => void }) {
   const st = useStore();
   const isOwner = st.meta?.owner === st.uid;
   const [sent, setSent] = useState<string | null>(null);
+  const [pingTo, setPingTo] = useState<string | null>(null);
   const [codeOpen, setCodeOpen] = useState(false);
   const [code, setCode] = useState('');
   const [troll, setTroll] = useState(false);
@@ -105,6 +133,7 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
           style={{ fontFamily: F.cond, fontSize: 26, letterSpacing: 4, textAlign: 'center' }} />
         <Btn title="Save code" kind="pink" style={{ marginTop: 12 }} onPress={() => { if (code.trim().length >= 3) { st.setTrollCode(code.trim()); setCodeOpen(false); st.showToast('Secret code saved'); } else st.showToast('Use at least 3 characters'); }} />
       </Sheet>
+      <PingSheet to={pingTo} onClose={() => setPingTo(null)} />
       <TrollSheet visible={troll} onClose={() => setTroll(false)} />
     </Screen>
   );

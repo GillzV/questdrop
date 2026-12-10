@@ -111,7 +111,7 @@ export async function delMany(gid: string, col: Col, ids: string[]) {
   }
 }
 export const setAdmins = (gid: string, admins: string[]) => updateDoc(doc(db, 'groups', gid), { admins });
-export const sendAlert = (gid: string, a: { id: string; to: string; by: string; kind: string; at: number }) => setDoc(doc(db, 'groups', gid, 'alerts', a.id), a);
+export const sendAlert = (gid: string, a: { id: string; to: string; by: string; kind: string; at: number; msg?: string | null }) => setDoc(doc(db, 'groups', gid, 'alerts', a.id), a);
 export const joinPlace = (gid: string, pid: string, uid: string) => updateDoc(doc(db, 'groups', gid, 'places', pid), { members: arrayUnion(uid) });
 export const leavePlace = (gid: string, pid: string, uid: string) => updateDoc(doc(db, 'groups', gid, 'places', pid), { members: arrayRemove(uid) });
 

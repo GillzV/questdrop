@@ -58,7 +58,7 @@ type Store = {
   isAdmin: boolean;
   incomingAlert: Alert | null;
   clearAlert: () => void;
-  sendAlert: (to: string, kind: AlertKind) => Promise<string | null>;
+  sendAlert: (to: string, kind: AlertKind, msg?: string) => Promise<string | null>;
   setAdmin: (id: string, on: boolean) => Promise<void>;
   setAlertsOff: (off: boolean) => Promise<void>;
   setTrollCode: (code: string) => Promise<void>;
@@ -84,7 +84,8 @@ async function getPushToken(): Promise<string | null> {
     if (!Device.isDevice) return null;
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('quests', { name: 'Quests', importance: Notifications.AndroidImportance.HIGH, lightColor: '#f49ac1' });
-      await Notifications.setNotificationChannelAsync('alerts', { name: 'Urgent alerts', importance: Notifications.AndroidImportance.MAX, lightColor: '#ff0000', vibrationPattern: [0, 600, 200, 600], bypassDnd: true });
+      await Notifications.setNotificationChannelAsync('ping', { name: 'Look at your phone', importance: Notifications.AndroidImportance.MAX, sound: 'ding.wav', lightColor: '#f49ac1', vibrationPattern: [0, 400, 200, 400], bypassDnd: true });
+      await Notifications.setNotificationChannelAsync('alert', { name: 'Urgent alerts', importance: Notifications.AndroidImportance.MAX, sound: 'alarm.wav', lightColor: '#ff0000', vibrationPattern: [0, 600, 200, 600], bypassDnd: true });
     }
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
@@ -447,18 +448,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     isAdmin,
     incomingAlert,
     clearAlert: () => setIncomingAlert(null),
-    async sendAlert(to, kind) {
+    async sendAlert(to, kind, msg) {
       if (!code) return 'Join a group first.';
       const target = members[to];
       if (!target) return 'Can\u2019t find that person.';
       if (target.alertsOff) return target.name + ' has alerts turned off.';
       if (kind === 'virus' && meta?.owner !== uid) return 'Only the group owner can do that.';
       if (kind === 'ping' && !isAdmin) return 'Admins only.';
+      const text = (msg || '').trim().slice(0, 120);
       try {
-        await api.sendAlert(code, { id: api.rid(), to, by: uid!, kind, at: Date.now() });
+        await api.sendAlert(code, { id: api.rid(), to, by: uid!, kind, at: Date.now(), msg: text || null });
       } catch { return 'Couldn\u2019t send (they may have alerts off).'; }
       api.sendPush([target.pushToken], kind === 'virus' ? '\u26a0 SYSTEM ALERT' : ('\ud83d\udc40 ' + (profile?.name || 'Someone') + ' needs you'),
-        kind === 'virus' ? 'Threat detected on this device' : 'LOOK AT YOUR PHONE \u2014 tap to open', 'alerts');
+        kind === 'virus' ? 'Threat detected on this device' : (text || 'LOOK AT YOUR PHONE \u2014 tap to open'), kind === 'virus' ? 'alert' : 'ping');
       return null;
     },
     async setAdmin(id, on) {

@@ -65,12 +65,17 @@ export function SearchSheet({ visible, bounds, onClose, onPick }: {
         ))}
       </View>
       <Text style={[s.mut, { marginTop: 12, marginBottom: 4 }]}>Search range</Text>
-      <View style={[s.row, { gap: 6 }]}>
-        {[2, 5, 10, 20, 50].map((r) => (
+      <View style={[s.row, { gap: 6, alignItems: 'center' }]}>
+        {[5, 20, 50, 100].map((r) => (
           <Pressable key={r} style={[s.chip, radius === r && s.chipOn]} onPress={() => { setRadius(r); if (res) go(); }}>
             <Text style={s.chipT}>{r} mi</Text>
           </Pressable>
         ))}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Field value={String(radius)} onChangeText={(t) => { const n = Math.min(500, Math.max(1, parseInt(t.replace(/[^0-9]/g, '') || '0', 10))); setRadius(n || 1); }}
+            keyboardType="number-pad" style={{ width: 64, textAlign: 'center' }} />
+          <Text style={s.chipT}>mi</Text>
+        </View>
       </View>
       {busy ? <ActivityIndicator color={C.pink} style={{ marginTop: 14 }} /> : null}
       <Text style={s.err}>{err}</Text>

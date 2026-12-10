@@ -9,7 +9,7 @@ const ALARM = require('../assets/alarm.wav');
 const DING = require('../assets/ding.wav');
 
 /** The full-screen takeover. Keyed by alert id so each alert mounts fresh (sound restarts). */
-function Overlay({ kind, by, onDone }: { kind: 'virus' | 'ping'; by: string; onDone: () => void }) {
+function Overlay({ kind, by, msg, onDone }: { kind: 'virus' | 'ping'; by: string; msg?: string | null; onDone: () => void }) {
   const st = useStore();
   const player = useAudioPlayer(kind === 'virus' ? ALARM : DING);
   const flash = useRef(new Animated.Value(0)).current;
@@ -48,7 +48,8 @@ function Overlay({ kind, by, onDone }: { kind: 'virus' | 'ping'; by: string; onD
     <Animated.View style={{ flex: 1, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <Text style={{ fontSize: 80 }}>👀</Text>
       <Text style={{ fontFamily: F.cond, fontSize: 52, color: '#fff', textAlign: 'center', lineHeight: 54 }}>LOOK AT{'\n'}YOUR PHONE</Text>
-      <Text style={{ fontFamily: F.bodyB, fontSize: 20, color: C.deep, textAlign: 'center', marginTop: 12 }}>{st.name(by)} needs you right now</Text>
+      <Text style={{ fontFamily: F.cond, fontSize: 30, color: '#fff', textAlign: 'center', marginTop: 14 }}>{(msg || (st.name(by) + ' needs you right now')).toUpperCase()}</Text>
+      {msg ? <Text style={{ fontFamily: F.bodyB, fontSize: 16, color: C.deep, textAlign: 'center', marginTop: 8 }}>from {st.name(by)}</Text> : null}
       <Btn title="OK, I see it" kind="pink" style={{ marginTop: 28, minWidth: 200, backgroundColor: '#fff', borderColor: '#fff' }} onPress={onDone} />
     </Animated.View>
   );
@@ -59,7 +60,7 @@ export function AlertOverlay() {
   const a = st.incomingAlert;
   return (
     <Modal visible={!!a} animationType="fade" transparent={false} statusBarTranslucent onRequestClose={() => { if (a?.kind !== 'virus') st.clearAlert(); }}>
-      {a ? <Overlay key={a.id} kind={a.kind} by={a.by} onDone={st.clearAlert} /> : <View />}
+      {a ? <Overlay key={a.id} kind={a.kind} by={a.by} msg={a.msg} onDone={st.clearAlert} /> : <View />}
     </Modal>
   );
 }

@@ -127,5 +127,5 @@ export type Trip = {
 };
 export type Visit = { id: string; by: string; latitude: number; longitude: number; placeId: string | null; arrivedAt: number; leftAt: number | null; saved?: boolean; savedName?: string | null };
 export type AlertKind = 'ping' | 'virus';
-export type Alert = { id: string; to: string; by: string; kind: AlertKind; at: number };
+export type Alert = { id: string; to: string; by: string; kind: AlertKind; at: number; msg?: string | null };
 export type Live = { id: string; latitude: number; longitude: number; mph: number; at: number; battery: number | null; driving: boolean };

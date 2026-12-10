@@ -18,7 +18,9 @@ function init() {
   if (db) return;
   const app = getApps()[0] || initializeApp(firebaseConfig);
   try { auth = initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) }); } catch { auth = getAuth(app); }
-  try { db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); } catch { db = getFirestore(app); }
+  // Force long-polling: the default streaming transport silently fails to sync writes on some
+  // Android devices and networks (changes show locally but never reach other phones).
+  try { db = initializeFirestore(app, { experimentalForceLongPolling: true }); } catch { db = getFirestore(app); }
 }
 
 /** Signs in anonymously once; the same id is kept on this phone across launches. */

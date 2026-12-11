@@ -50,7 +50,14 @@ export function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
   const [naming, setNaming] = useState(false);
   return (
     <Screen title={t.savedName || `${st.name(t.by)} · ${fmtDay(t.startAt)}`} onBack={onBack}>
-      <RouteMap routes={[t.points]} dots={t.points.length ? [t.points[0], t.points[t.points.length - 1]] : []} />
+      <RouteMap routes={[t.points]} dots={t.points.length ? [t.points[0], t.points[t.points.length - 1]] : []} bySpeed />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -4, marginBottom: 12 }}>
+        <Text style={s.mut}>Slow</Text>
+        <View style={{ flex: 1, flexDirection: 'row', height: 10, overflow: 'hidden', borderRadius: 5 }}>
+          {['#4f9a47', '#93c98c', '#ffd36b', '#ff9f7a', '#e8649f', '#ff2d2d'].map((c) => <View key={c} style={{ flex: 1, backgroundColor: c }} />)}
+        </View>
+        <Text style={s.mut}>Fast</Text>
+      </View>
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
         {[[t.miles.toFixed(1), 'miles'], [String(t.maxMph), 'top mph'], [String(t.avgMph), 'avg mph'], [dur(t.endAt - t.startAt), 'time']].map(([v, l]) => (
           <View key={l} style={{ flex: 1, backgroundColor: C.nav, padding: 10, alignItems: 'center' }}>

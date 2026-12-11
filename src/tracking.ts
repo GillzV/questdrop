@@ -9,6 +9,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import * as Battery from 'expo-battery';
+import * as IntentLauncher from 'expo-intent-launcher';
+import { Platform } from 'react-native';
 import * as api from './api';
 import type { LatLng, Place, TrackPoint, Trip, Visit } from './types';
 
@@ -207,4 +209,15 @@ export async function startTracking(cfg: Cfg): Promise<string | null> {
 export async function stopTracking() {
   if (await isTracking()) await Location.stopLocationUpdatesAsync(TASK);
   await AsyncStorage.multiRemove([STATE]);
+}
+
+/** Opens Android's battery screen so the user can let Quest Drop run in the background (unrestricted). */
+export async function askIgnoreBatteryOptimization() {
+  if (Platform.OS !== 'android') return;
+  try {
+    await IntentLauncher.startActivityAsync('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', { data: 'package:com.questdrop.app' });
+  } catch {
+    try { await IntentLauncher.startActivityAsync('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS'); }
+    catch { await IntentLauncher.startActivityAsync('android.settings.APPLICATION_DETAILS_SETTINGS', { data: 'package:com.questdrop.app' }); }
+  }
 }

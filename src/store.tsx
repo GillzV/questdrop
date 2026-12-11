@@ -65,6 +65,7 @@ type Store = {
   setAlertsOff: (off: boolean) => Promise<void>;
   setTrollCode: (code: string) => Promise<void>;
   setSharing: (on: boolean) => Promise<string | null>;
+  fixBackground: () => Promise<void>;
   pausedUntil: number;
   pauseHistory: (ms: number | null) => Promise<void>; // null = resume, Infinity = until resumed
   saveHistory: (col: 'trips' | 'visits', id: string, name: string | null) => Promise<void>; // null name = unsave
@@ -476,6 +477,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (code && members[uid!]) await api.saveMember(code, { ...members[uid!], alertsOff: off }).catch(fail);
     },
     async setTrollCode(c) { await saveProfileRaw({ ...profile!, trollCode: c }).catch(fail); },
+    async fixBackground() { await tracking.askIgnoreBatteryOptimization(); },
     async setSharing(on) {
       if (!code) return 'Join a group first.';
       setIsTracking(on); // optimistic so the switch doesn't snap back while permissions resolve

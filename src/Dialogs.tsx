@@ -56,6 +56,12 @@ export function ProfileDialog({ visible, first, onClose }: { visible: boolean; f
             <Switch value={st.tracking} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff"
               onValueChange={async (v) => { const e = await st.setSharing(v); if (e) setErr(e); else st.showToast(v ? 'Location sharing on' : 'Location sharing off'); }} />
           </View>
+          {st.tracking ? (
+            <>
+              <Text style={[s.mut, { marginTop: 8 }]}>Not tracking drives when the app is closed? Android is putting it to sleep. Tap below and choose Allow / Don’t optimize / Unrestricted.</Text>
+              <Btn title="Keep tracking in the background" style={{ marginTop: 8 }} onPress={() => st.fixBackground()} />
+            </>
+          ) : null}
         </>
       ) : null}
       {!first && st.code ? (

@@ -48,9 +48,14 @@ export function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
   const st = useStore();
   const [sure, setSure] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [selMph, setSelMph] = useState<number | null>(null);
+  const ptAt = (time: number) => t.points.reduce((best, p) => (Math.abs(p.t - time) < Math.abs(best.t - time) ? p : best), t.points[0]);
+  const hi = selMph != null && t.points.length
+    ? (() => { const m = t.marks.find((x) => x.mph === selMph); if (!m) return []; const p = ptAt(m.t); return [{ lat: p.lat, lng: p.lng, label: selMph + ' mph' }]; })()
+    : [];
   return (
     <Screen title={t.savedName || `${st.name(t.by)} · ${fmtDay(t.startAt)}`} onBack={onBack}>
-      <RouteMap routes={[t.points]} dots={t.points.length ? [t.points[0], t.points[t.points.length - 1]] : []} bySpeed />
+      <RouteMap routes={[t.points]} dots={t.points.length ? [t.points[0], t.points[t.points.length - 1]] : []} highlights={hi} bySpeed />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -4, marginBottom: 12 }}>
         <Text style={s.mut}>Slow</Text>
         <View style={{ flex: 1, flexDirection: 'row', height: 10, overflow: 'hidden', borderRadius: 5 }}>
@@ -70,11 +75,12 @@ export function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
       <SpeedChart t={t} />
       <Text style={s.sec}>SPEED MILESTONES</Text>
       {t.marks.length ? t.marks.sort((a, b) => a.mph - b.mph).map((m) => (
-        <View key={m.mph} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>
+        <Pressable key={m.mph} onPress={() => setSelMph(selMph === m.mph ? null : m.mph)}
+          style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: selMph === m.mph ? '#3a2a48' : C.nav, borderLeftWidth: 4, borderLeftColor: selMph === m.mph ? C.warn : 'transparent', padding: 10, marginBottom: 6 }}>
           <Text style={{ fontFamily: F.cond, fontSize: 22, color: C.warn, width: 90 }}>{m.mph} MPH</Text>
           <Text style={[s.body, { flex: 1 }]}>first hit at {fmtTime(m.t)}</Text>
-          <Text style={s.mut}>{since(m.t - t.startAt)} in</Text>
-        </View>
+          <Text style={s.mut}>{selMph === m.mph ? 'shown \u2191' : 'tap to map'}</Text>
+        </Pressable>
       )) : <Text style={s.mut}>Stayed under 25 mph.</Text>}
       <Text style={[s.mut, { marginTop: 8 }]}>{fmtTime(t.startAt)} → {fmtTime(t.endAt)}. GPS speeds can be off by a few mph.</Text>
       {t.by === st.uid ? (
@@ -123,7 +129,11 @@ export function DrivesScreen({ onBack }: { onBack: () => void }) {
               <Pressable key={id} onPress={() => setWho(id)} style={[s.chip, who === id && s.chipOn]}><Text style={s.chipT}>{l}</Text></Pressable>
             ))}
           </View>
-          {!trips.length ? <Text style={[s.mut, { textAlign: 'center', padding: 20 }]}>No drives yet. Drives start automatically above 12 mph and end after 4 minutes stopped.</Text> : null}
+          {trips.length ? (
+            <RouteMap routes={trips.map((t) => t.points)} bySpeed height={240}
+              markers={trips.filter((t) => t.points.length).map((t) => ({ lat: t.points[0].lat, lng: t.points[0].lng, label: fmtTime(t.startAt), onPress: () => setOpen(t.id) }))} />
+          ) : <Text style={[s.mut, { textAlign: 'center', padding: 20 }]}>No drives yet. Drives start automatically above 12 mph and end after 4 minutes stopped.</Text>}
+          {trips.length ? <Text style={[s.mut, { marginBottom: 10 }]}>Tap a dot or a drive below to open it.</Text> : null}
           {trips.map((t) => (
             <Pressable key={t.id} onPress={() => setOpen(t.id)} style={{ backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: st.members[t.by]?.color || C.pink, padding: 12, marginBottom: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>

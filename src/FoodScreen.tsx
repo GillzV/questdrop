@@ -126,7 +126,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
           {savedMatches.map((f) => <ResultRow key={'s' + f.id} name={f.name} sub={`${f.cal} cal / ${f.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(savedToBase(f))} onDelete={() => st.deleteSavedFood(f.id)} />)}
           {groupMatches.length ? <Text style={s.sec}>GROUP FOODS</Text> : null}
           {groupMatches.map((f) => <ResultRow key={'gr' + f.id} name={f.name} sub={`${f.cal} cal / ${f.per === '100g' ? '100g' : 'serving'} · shared`} onPress={() => pick(savedToBase(f))} onDelete={f.by === st.uid || st.meta?.owner === st.uid ? () => st.deleteGroupFood(f.id) : undefined} />)}
-          {generic.length ? <Text style={s.sec}>COMMON FOODS</Text> : null}
+          {generic.length ? <Text style={s.sec}>COMMON & FAST FOOD</Text> : null}
           {generic.map((b, i) => <ResultRow key={'g' + i} name={b.name} sub={`${b.cal} cal / ${b.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(b)} />)}
           {online.length ? <Text style={s.sec}>DATABASE</Text> : null}
           {online.map((h, i) => <ResultRow key={'o' + i} name={h.name} sub={`${h.cal} cal / ${h.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(hitToBase(h))} />)}

@@ -83,5 +83,132 @@ export const GENERIC: FoodBase[] = [
 export const searchGeneric = (q: string) => {
   const f = q.trim().toLowerCase();
   if (!f) return [];
-  return GENERIC.filter((x) => x.name.toLowerCase().includes(f)).slice(0, 8);
+  const words = f.split(/\s+/);
+  const match = (x: FoodBase) => words.every((w) => x.name.toLowerCase().includes(w));
+  // Fast-food matches first when the query names a chain, then common foods.
+  return [...FASTFOOD.filter(match), ...GENERIC.filter(match)].slice(0, 12);
 };
+
+// California / SoCal fast-food menu items (per item). Published nutrition, approximate — chains tweak recipes.
+export const FASTFOOD: FoodBase[] = [
+  // In-N-Out
+  { name: 'In-N-Out Double-Double', per: 'serving', cal: 670, p: 37, c: 39, f: 41 },
+  { name: 'In-N-Out Cheeseburger', per: 'serving', cal: 480, p: 22, c: 39, f: 27 },
+  { name: 'In-N-Out Hamburger', per: 'serving', cal: 390, p: 16, c: 39, f: 19 },
+  { name: 'In-N-Out Double-Double Protein Style', per: 'serving', cal: 520, p: 33, c: 11, f: 39 },
+  { name: 'In-N-Out French Fries', per: 'serving', cal: 395, p: 7, c: 54, f: 18 },
+  { name: 'In-N-Out Animal Style Fries', per: 'serving', cal: 750, p: 20, c: 54, f: 54 },
+  { name: 'In-N-Out Chocolate Shake', per: 'serving', cal: 590, p: 9, c: 83, f: 25 },
+  // McDonald's
+  { name: "McDonald's Big Mac", per: 'serving', cal: 563, p: 26, c: 46, f: 33 },
+  { name: "McDonald's Quarter Pounder w/ Cheese", per: 'serving', cal: 520, p: 30, c: 42, f: 26 },
+  { name: "McDonald's Double Quarter Pounder", per: 'serving', cal: 740, p: 48, c: 43, f: 42 },
+  { name: "McDonald's Cheeseburger", per: 'serving', cal: 300, p: 15, c: 32, f: 13 },
+  { name: "McDonald's McChicken", per: 'serving', cal: 400, p: 14, c: 39, f: 21 },
+  { name: "McDonald's McNuggets (10 pc)", per: 'serving', cal: 410, p: 23, c: 24, f: 24 },
+  { name: "McDonald's McNuggets (6 pc)", per: 'serving', cal: 250, p: 14, c: 15, f: 15 },
+  { name: "McDonald's Filet-O-Fish", per: 'serving', cal: 390, p: 16, c: 39, f: 19 },
+  { name: "McDonald's Medium Fries", per: 'serving', cal: 320, p: 5, c: 43, f: 15 },
+  { name: "McDonald's Large Fries", per: 'serving', cal: 480, p: 7, c: 66, f: 23 },
+  { name: "McDonald's Egg McMuffin", per: 'serving', cal: 310, p: 17, c: 30, f: 13 },
+  { name: "McDonald's Sausage McMuffin w/ Egg", per: 'serving', cal: 480, p: 20, c: 30, f: 31 },
+  { name: "McDonald's Hash Brown", per: 'serving', cal: 140, p: 2, c: 15, f: 8 },
+  { name: "McDonald's Vanilla Cone", per: 'serving', cal: 200, p: 5, c: 32, f: 5 },
+  { name: "McDonald's McFlurry Oreo", per: 'serving', cal: 480, p: 11, c: 74, f: 16 },
+  // Jack in the Box
+  { name: 'Jack in the Box Jumbo Jack', per: 'serving', cal: 530, p: 24, c: 41, f: 30 },
+  { name: 'Jack in the Box Jumbo Jack w/ Cheese', per: 'serving', cal: 600, p: 28, c: 42, f: 36 },
+  { name: 'Jack in the Box Sourdough Jack', per: 'serving', cal: 710, p: 27, c: 36, f: 51 },
+  { name: 'Jack in the Box Ultimate Cheeseburger', per: 'serving', cal: 930, p: 47, c: 53, f: 60 },
+  { name: 'Jack in the Box Curly Fries (medium)', per: 'serving', cal: 400, p: 6, c: 45, f: 23 },
+  { name: 'Jack in the Box Tacos (2)', per: 'serving', cal: 340, p: 10, c: 30, f: 20 },
+  { name: 'Jack in the Box Chicken Sandwich', per: 'serving', cal: 400, p: 14, c: 38, f: 21 },
+  // Taco Bell
+  { name: 'Taco Bell Crunchy Taco', per: 'serving', cal: 170, p: 8, c: 13, f: 10 },
+  { name: 'Taco Bell Crunchy Taco Supreme', per: 'serving', cal: 190, p: 8, c: 15, f: 11 },
+  { name: 'Taco Bell Crunchwrap Supreme', per: 'serving', cal: 530, p: 16, c: 71, f: 21 },
+  { name: 'Taco Bell Bean Burrito', per: 'serving', cal: 350, p: 13, c: 54, f: 9 },
+  { name: 'Taco Bell Cheesy Gordita Crunch', per: 'serving', cal: 500, p: 20, c: 41, f: 28 },
+  { name: 'Taco Bell Chalupa Supreme (Chicken)', per: 'serving', cal: 350, p: 13, c: 29, f: 19 },
+  { name: 'Taco Bell Quesadilla (Chicken)', per: 'serving', cal: 510, p: 26, c: 38, f: 28 },
+  { name: 'Taco Bell Nachos BellGrande', per: 'serving', cal: 740, p: 16, c: 82, f: 38 },
+  { name: 'Taco Bell Soft Taco', per: 'serving', cal: 180, p: 9, c: 18, f: 8 },
+  // Del Taco
+  { name: 'Del Taco Del Taco', per: 'serving', cal: 160, p: 7, c: 11, f: 9 },
+  { name: 'Del Taco Double Del Cheeseburger', per: 'serving', cal: 560, p: 27, c: 35, f: 35 },
+  { name: 'Del Taco Epic Cali Bacon Burrito', per: 'serving', cal: 780, p: 33, c: 62, f: 44 },
+  { name: 'Del Taco Crispy Chicken Taco', per: 'serving', cal: 270, p: 10, c: 22, f: 15 },
+  { name: 'Del Taco Carne Asada Fries', per: 'serving', cal: 760, p: 28, c: 56, f: 46 },
+  // Carl's Jr
+  { name: "Carl's Jr Famous Star w/ Cheese", per: 'serving', cal: 670, p: 25, c: 50, f: 39 },
+  { name: "Carl's Jr Western Bacon Cheeseburger", per: 'serving', cal: 720, p: 31, c: 69, f: 34 },
+  { name: "Carl's Jr Charbroiled Chicken Club", per: 'serving', cal: 550, p: 36, c: 42, f: 26 },
+  { name: "Carl's Jr Double Western Bacon Cheeseburger", per: 'serving', cal: 980, p: 50, c: 70, f: 53 },
+  // Chipotle (typical builds)
+  { name: 'Chipotle Chicken Burrito Bowl (rice, beans, cheese, salsa)', per: 'serving', cal: 700, p: 45, c: 66, f: 24 },
+  { name: 'Chipotle Chicken (4 oz)', per: 'serving', cal: 180, p: 32, c: 0, f: 7 },
+  { name: 'Chipotle Steak (4 oz)', per: 'serving', cal: 150, p: 21, c: 1, f: 6 },
+  { name: 'Chipotle Carnitas (4 oz)', per: 'serving', cal: 210, p: 23, c: 0, f: 12 },
+  { name: 'Chipotle White Rice (4 oz)', per: 'serving', cal: 210, p: 4, c: 40, f: 4 },
+  { name: 'Chipotle Black Beans (4 oz)', per: 'serving', cal: 130, p: 8, c: 22, f: 2 },
+  { name: 'Chipotle Guacamole (4 oz)', per: 'serving', cal: 230, p: 2, c: 8, f: 22 },
+  { name: 'Chipotle Chips', per: 'serving', cal: 540, p: 7, c: 73, f: 25 },
+  // Panda Express
+  { name: 'Panda Express Orange Chicken', per: 'serving', cal: 490, p: 25, c: 51, f: 23 },
+  { name: 'Panda Express Beijing Beef', per: 'serving', cal: 480, p: 14, c: 46, f: 27 },
+  { name: 'Panda Express Broccoli Beef', per: 'serving', cal: 150, p: 9, c: 13, f: 7 },
+  { name: 'Panda Express Kung Pao Chicken', per: 'serving', cal: 290, p: 16, c: 14, f: 19 },
+  { name: 'Panda Express Chow Mein', per: 'serving', cal: 510, p: 13, c: 80, f: 20 },
+  { name: 'Panda Express Fried Rice', per: 'serving', cal: 520, p: 11, c: 85, f: 16 },
+  { name: 'Panda Express White Steamed Rice', per: 'serving', cal: 380, p: 7, c: 87, f: 0 },
+  { name: 'Panda Express Honey Walnut Shrimp', per: 'serving', cal: 360, p: 13, c: 35, f: 19 },
+  // El Pollo Loco
+  { name: 'El Pollo Loco Chicken Breast', per: 'serving', cal: 220, p: 36, c: 0, f: 8 },
+  { name: 'El Pollo Loco Leg & Thigh (2 pc)', per: 'serving', cal: 360, p: 34, c: 0, f: 24 },
+  { name: 'El Pollo Loco Chicken Avocado Burrito', per: 'serving', cal: 710, p: 40, c: 60, f: 33 },
+  { name: 'El Pollo Loco Double Chicken Bowl', per: 'serving', cal: 480, p: 60, c: 40, f: 9 },
+  // Chick-fil-A
+  { name: 'Chick-fil-A Chicken Sandwich', per: 'serving', cal: 440, p: 29, c: 40, f: 19 },
+  { name: 'Chick-fil-A Spicy Deluxe Sandwich', per: 'serving', cal: 550, p: 34, c: 44, f: 26 },
+  { name: 'Chick-fil-A Nuggets (8 pc)', per: 'serving', cal: 250, p: 27, c: 11, f: 11 },
+  { name: 'Chick-fil-A Waffle Fries (medium)', per: 'serving', cal: 420, p: 5, c: 45, f: 24 },
+  { name: 'Chick-fil-A Grilled Chicken Sandwich', per: 'serving', cal: 390, p: 28, c: 44, f: 12 },
+  // Wendy's
+  { name: "Wendy's Dave's Single", per: 'serving', cal: 570, p: 30, c: 39, f: 34 },
+  { name: "Wendy's Baconator", per: 'serving', cal: 950, p: 56, c: 40, f: 62 },
+  { name: "Wendy's Jr Bacon Cheeseburger", per: 'serving', cal: 380, p: 20, c: 26, f: 22 },
+  { name: "Wendy's Spicy Chicken Sandwich", per: 'serving', cal: 500, p: 29, c: 49, f: 21 },
+  { name: "Wendy's Nuggets (10 pc)", per: 'serving', cal: 420, p: 22, c: 24, f: 27 },
+  { name: "Wendy's Fries (medium)", per: 'serving', cal: 420, p: 5, c: 56, f: 20 },
+  // Burger King
+  { name: 'Burger King Whopper', per: 'serving', cal: 657, p: 28, c: 49, f: 40 },
+  { name: 'Burger King Bacon King', per: 'serving', cal: 1150, p: 61, c: 49, f: 79 },
+  { name: 'Burger King Chicken Fries (9 pc)', per: 'serving', cal: 280, p: 14, c: 19, f: 17 },
+  { name: 'Burger King Original Chicken Sandwich', per: 'serving', cal: 660, p: 28, c: 48, f: 40 },
+  // Raising Cane's
+  { name: "Raising Cane's Chicken Fingers (3)", per: 'serving', cal: 450, p: 33, c: 24, f: 24 },
+  { name: "Raising Cane's Box Combo", per: 'serving', cal: 1190, p: 48, c: 98, f: 65 },
+  { name: "Raising Cane's Cane's Sauce", per: 'serving', cal: 190, p: 1, c: 4, f: 19 },
+  // Five Guys
+  { name: 'Five Guys Hamburger', per: 'serving', cal: 700, p: 39, c: 39, f: 43 },
+  { name: 'Five Guys Little Hamburger', per: 'serving', cal: 480, p: 23, c: 39, f: 26 },
+  { name: 'Five Guys Fries (regular)', per: 'serving', cal: 953, p: 15, c: 131, f: 41 },
+  // Popeyes / KFC
+  { name: 'Popeyes Chicken Sandwich', per: 'serving', cal: 700, p: 28, c: 50, f: 42 },
+  { name: 'KFC Original Recipe Breast', per: 'serving', cal: 390, p: 39, c: 11, f: 21 },
+  { name: 'KFC Famous Bowl', per: 'serving', cal: 710, p: 26, c: 80, f: 32 },
+  // Starbucks (grande)
+  { name: 'Starbucks Caffè Latte (grande, 2%)', per: 'serving', cal: 190, p: 13, c: 19, f: 7 },
+  { name: 'Starbucks Caramel Macchiato (grande)', per: 'serving', cal: 250, p: 10, c: 35, f: 7 },
+  { name: 'Starbucks Vanilla Latte (grande)', per: 'serving', cal: 250, p: 12, c: 35, f: 6 },
+  { name: 'Starbucks Caffè Mocha (grande)', per: 'serving', cal: 370, p: 14, c: 44, f: 16 },
+  { name: 'Starbucks Caramel Frappuccino (grande)', per: 'serving', cal: 380, p: 5, c: 61, f: 15 },
+  { name: 'Starbucks Pink Drink (grande)', per: 'serving', cal: 140, p: 1, c: 27, f: 3 },
+  { name: 'Starbucks Pike Place Brewed Coffee (grande)', per: 'serving', cal: 5, p: 1, c: 0, f: 0 },
+  { name: 'Starbucks Cold Brew (grande, black)', per: 'serving', cal: 5, p: 0, c: 0, f: 0 },
+  // Subway (6 inch)
+  { name: 'Subway 6" Turkey Breast', per: 'serving', cal: 280, p: 18, c: 40, f: 4 },
+  { name: 'Subway 6" Italian B.M.T.', per: 'serving', cal: 390, p: 19, c: 41, f: 17 },
+  { name: 'Subway 6" Meatball Marinara', per: 'serving', cal: 480, p: 21, c: 58, f: 18 },
+  { name: 'Subway 6" Oven Roasted Chicken', per: 'serving', cal: 320, p: 24, c: 41, f: 6 },
+];

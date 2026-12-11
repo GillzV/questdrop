@@ -94,6 +94,15 @@ export function TripView({ t, onBack }: { t: Trip; onBack: () => void }) {
   );
 }
 
+function dayGroups(trips: Trip[]) {
+  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+  const keyOf = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const label = (k: number) => { const diff = Math.round((today0.getTime() - k) / 864e5); return diff === 0 ? 'TODAY' : diff === 1 ? 'YESTERDAY' : new Date(k).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase(); };
+  const map = new Map<number, Trip[]>();
+  trips.forEach((t) => { const k = keyOf(t.startAt); if (!map.has(k)) map.set(k, []); map.get(k)!.push(t); });
+  return [...map.entries()].sort((a, b) => b[0] - a[0]).map(([k, ts]) => ({ key: String(k), label: label(k), trips: ts }));
+}
+
 export function DriveBoards() {
   const st = useStore();
   const trips = Object.values(st.trips);
@@ -134,14 +143,22 @@ export function DrivesScreen({ onBack }: { onBack: () => void }) {
               markers={trips.filter((t) => t.points.length).map((t) => ({ lat: t.points[0].lat, lng: t.points[0].lng, label: fmtTime(t.startAt), onPress: () => setOpen(t.id) }))} />
           ) : <Text style={[s.mut, { textAlign: 'center', padding: 20 }]}>No drives yet. Drives start automatically above 12 mph and end after 4 minutes stopped.</Text>}
           {trips.length ? <Text style={[s.mut, { marginBottom: 10 }]}>Tap a dot or a drive below to open it.</Text> : null}
-          {trips.map((t) => (
-            <Pressable key={t.id} onPress={() => setOpen(t.id)} style={{ backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: st.members[t.by]?.color || C.pink, padding: 12, marginBottom: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ flex: 1, fontFamily: F.condB, fontSize: 18, color: C.ink }}>{t.saved ? '★ ' : ''}{(t.savedName || `${st.name(t.by)} · ${fmtDay(t.startAt)}`).toUpperCase()}</Text>
-                <Text style={{ fontFamily: F.cond, fontSize: 20, color: C.pink }}>{t.maxMph} MPH</Text>
+          {dayGroups(trips).map((g) => (
+            <View key={g.key}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                <Text style={s.sec}>{g.label}</Text>
+                <Text style={[s.mut, { marginLeft: 'auto' }]}>{g.trips.length} drive{g.trips.length === 1 ? '' : 's'} · {g.trips.reduce((a, t) => a + t.miles, 0).toFixed(1)} mi</Text>
               </View>
-              <Text style={s.mut}>{fmtTime(t.startAt)} – {fmtTime(t.endAt)} · {t.miles.toFixed(1)} mi · avg {t.avgMph} mph</Text>
-            </Pressable>
+              {g.trips.map((t) => (
+                <Pressable key={t.id} onPress={() => setOpen(t.id)} style={{ backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: st.members[t.by]?.color || C.pink, padding: 12, marginBottom: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={{ flex: 1, fontFamily: F.condB, fontSize: 18, color: C.ink }}>{t.saved ? '★ ' : ''}{(t.savedName || `${fmtTime(t.startAt)} → ${fmtTime(t.endAt)}`).toUpperCase()}{who === 'all' ? ` · ${st.name(t.by).toUpperCase()}` : ''}</Text>
+                    <Text style={{ fontFamily: F.cond, fontSize: 20, color: C.pink }}>{t.maxMph} MPH</Text>
+                  </View>
+                  <Text style={s.mut}>{t.miles.toFixed(1)} mi · avg {t.avgMph} mph · {Math.max(1, Math.round((t.endAt - t.startAt) / 60000))} min</Text>
+                </Pressable>
+              ))}
+            </View>
           ))}
         </>
       )}

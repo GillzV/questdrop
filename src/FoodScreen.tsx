@@ -20,13 +20,32 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
   const [perm, request] = useCameraPermissions();
   const ins = useSafeAreaInsets();
   const done = useRef(false);
-  useEffect(() => { if (visible) done.current = false; }, [visible]);
+  const tally = useRef<Record<string, number>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [locking, setLocking] = useState(false);
+  useEffect(() => {
+    if (visible) { done.current = false; tally.current = {}; setLocking(false); }
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [visible]);
+  const onScan = ({ data }: BarcodeScanningResult) => {
+    if (done.current || !/^[0-9]{8,14}$/.test(data)) return; // ignore junk/partial reads
+    tally.current[data] = (tally.current[data] || 0) + 1;
+    if (!timer.current) {
+      setLocking(true);
+      // Watch for ~0.8s, then take the barcode seen most often (steadier, more accurate).
+      timer.current = setTimeout(() => {
+        done.current = true;
+        const best = Object.entries(tally.current).sort((a, b) => b[1] - a[1])[0];
+        if (best) onCode(best[0]);
+      }, 800);
+    }
+  };
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         {perm?.granted ? (
           <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['ean13', 'upc_a', 'ean8', 'upc_e'] }}
-            onBarcodeScanned={({ data }: BarcodeScanningResult) => { if (done.current) return; done.current = true; onCode(data); }} />
+            onBarcodeScanned={onScan} />
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
             <Text style={[s.body, { textAlign: 'center', marginBottom: 14 }]}>Camera access is needed to scan barcodes.</Text>
@@ -37,7 +56,8 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
           <Text style={{ flex: 1, fontFamily: F.cond, fontSize: 24, color: '#fff' }}>SCAN A BARCODE</Text>
           <Pressable onPress={onClose} style={{ width: 44, height: 44, backgroundColor: C.nav, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Close scanner"><Icon name="close" /></Pressable>
         </View>
-        <View pointerEvents="none" style={{ position: 'absolute', top: '38%', left: '12%', right: '12%', height: 140, borderWidth: 3, borderColor: C.pink }} />
+        <View pointerEvents="none" style={{ position: 'absolute', top: '38%', left: '12%', right: '12%', height: 140, borderWidth: 3, borderColor: locking ? C.ok : C.pink }} />
+        <Text pointerEvents="none" style={{ position: 'absolute', top: '58%', left: 0, right: 0, textAlign: 'center', color: '#fff', fontFamily: F.bodyB, fontSize: 16 }}>{locking ? 'Hold steady…' : 'Line up the barcode'}</Text>
       </View>
     </Modal>
   );

@@ -24,6 +24,24 @@ function bmiCategory(bmi: number): [string, string] {
 
 const dateLong = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase();
 const dateShort = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const projFmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+// Least-squares slope of weight over time → lb/week (negative = losing). Needs 2+ weigh-ins over 4+ days.
+function weeklyRate(entries: WeightEntry[]): number | null {
+  if (entries.length < 2) return null;
+  const pts = [...entries].sort((a, b) => a.at - b.at);
+  const spanDays = (pts[pts.length - 1].at - pts[0].at) / 864e5;
+  if (spanDays < 4) return null;
+  const xs = pts.map((e) => (e.at - pts[0].at) / 864e5); // days
+  const ys = pts.map((e) => e.lb);
+  const n = xs.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+  if (den === 0) return null;
+  return (num / den) * 7; // lb/day → lb/week
+}
 
 export function WeightScreen({ onBack }: { onBack: () => void }) {
   const st = useStore();
@@ -57,7 +75,30 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
     const cm = inches * 2.54;
     bmr = 10 * kg + 6.25 * cm - 5 * age + (p.sex === 'm' ? 5 : -161);
   }
-  const maintain = bmr != null ? bmr * 1.2 : null; // sedentary estimate
+  // BMR is from CURRENT weight, so maintenance + targets recompute as you lose — no manual reset, less plateau.
+  const activity = p?.activity ?? 1.375; // light activity default
+  const maintain = bmr != null ? bmr * activity : null;
+
+  // Your real pace: least-squares slope over weigh-ins → lb/week (negative = losing).
+  const pace = weeklyRate(entries);
+
+  // Projected goal date at a given weekly LOSS rate (lb/week, positive = losing).
+  const projDate = (lossPerWeek: number | null) => {
+    if (!lossPerWeek || lossPerWeek <= 0 || toGoLb == null || toGoLb <= 0) return null;
+    return new Date(Date.now() + (toGoLb / lossPerWeek) * 7 * 864e5);
+  };
+
+  // A deficit plan: target calories (floored for safety) and the rate it actually yields.
+  const FLOOR = p?.sex === 'f' ? 1200 : 1500;
+  const plan = (lbPerWeek: number) => {
+    if (maintain == null) return null;
+    const wanted = maintain - (lbPerWeek * 3500) / 7;
+    const target = Math.max(FLOOR, Math.round(wanted / 10) * 10);
+    const realLoss = ((maintain - target) * 7) / 3500; // lb/week after any floor
+    return { target, realLoss, date: projDate(realLoss), floored: target > wanted + 5 };
+  };
+  const plan1 = plan(1), plan2 = plan(2);
+  const paceDate = projDate(pace != null ? -pace : null); // pace negative when losing
 
   return (
     <Screen
@@ -130,10 +171,52 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
       {maintain != null ? (
         <Card>
           <Text style={s.body}>
-            Rough maintenance: <Text style={{ color: C.ink, fontWeight: '700' }}>~{Math.round(maintain)} cal/day</Text> if not very active.
-            Eating under that is a deficit. These are estimates, not medical advice.
+            Maintenance now: <Text style={{ color: C.ink, fontWeight: '700' }}>~{Math.round(maintain)} cal/day</Text>. This recalculates from your
+            current weight at every weigh-in, so your targets drop as you do — that's what keeps the loss going instead of stalling. Estimates, not medical advice.
           </Text>
         </Card>
+      ) : null}
+
+      {/* ---- deficit plans + projected goal date ---- */}
+      {maintain != null && goalLb != null && toGoLb != null && toGoLb > 0 ? (
+        <>
+          <Label hint="tap to pick">Goal plan</Label>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <PlanCard rate={1} data={plan1} unit={U} picked={p?.planRate === 1} onPick={() => st.saveProfile({ planRate: p?.planRate === 1 ? null : 1 })} />
+            <PlanCard rate={2} data={plan2} unit={U} picked={p?.planRate === 2} onPick={() => st.saveProfile({ planRate: p?.planRate === 2 ? null : 2 })} />
+          </View>
+
+          {/* on-track tracker vs your real pace */}
+          <Card style={{ borderLeftColor: GREENL }}>
+            <Text style={s.sec}>YOUR PACE</Text>
+            {pace == null ? (
+              <Text style={s.body}>Log at least two weigh-ins a few days apart and I'll track your real weekly pace here.</Text>
+            ) : pace >= 0 ? (
+              <Text style={s.body}>You're up <Text style={{ color: C.bad, fontWeight: '700' }}>{fmt(toDisp(pace, U), 1)} {U}/wk</Text> lately. Stick to a plan's calorie target to start dropping.</Text>
+            ) : (
+              <>
+                <Text style={s.body}>
+                  Losing <Text style={{ color: C.ok, fontWeight: '700' }}>{fmt(toDisp(-pace, U), 1)} {U}/wk</Text>
+                  {paceDate ? <> · goal around <Text style={{ color: C.ink, fontWeight: '700' }}>{projFmt(paceDate)}</Text></> : null}
+                </Text>
+                {p?.planRate ? (() => {
+                  const target = p.planRate;
+                  const actual = -pace;
+                  const onTrack = actual >= target * 0.9;
+                  const ahead = actual >= target * 1.1;
+                  return (
+                    <Text style={[s.body, { marginTop: 6, color: onTrack ? C.ok : C.warn, fontWeight: '700' }]}>
+                      {ahead ? '▲ Ahead of' : onTrack ? '✓ On track for' : '▼ Behind'} your {target} {U}/wk plan
+                      {!onTrack ? ` — tighten up toward ${plan(target)?.target ?? ''} cal/day` : ''}
+                    </Text>
+                  );
+                })() : <Text style={[s.mut, { marginTop: 4 }]}>Pick a plan above to see if you're on track.</Text>}
+              </>
+            )}
+          </Card>
+        </>
+      ) : maintain != null && goalLb == null ? (
+        <Card style={{ borderLeftColor: C.warn }}><Text style={s.body}>Set a goal weight in Setup to get calorie plans and a projected goal date.</Text></Card>
       ) : null}
 
       {/* ---- trend chart ---- */}
@@ -190,6 +273,21 @@ function HeroStat({ label, value, align = 'left' }: { label: string; value: stri
       <Text style={{ color: C.mut, fontSize: 11, fontFamily: F.condB, letterSpacing: 1 }}>{label.toUpperCase()}</Text>
       <Text style={{ color: C.ink, fontSize: 18, fontFamily: F.condB, marginTop: 2 }}>{value}</Text>
     </View>
+  );
+}
+
+function PlanCard({ rate, data, unit, picked, onPick }: {
+  rate: number; data: { target: number; realLoss: number; date: Date | null; floored: boolean } | null; unit: 'lb' | 'kg'; picked: boolean; onPick: () => void;
+}) {
+  return (
+    <Pressable onPress={onPick} style={{ flex: 1, backgroundColor: C.nav, borderWidth: 2, borderColor: picked ? C.pink : C.line, padding: 12, marginBottom: 10 }}>
+      <Text style={{ color: picked ? C.pink : C.mut, fontSize: 11, fontFamily: F.condB, letterSpacing: 1 }}>
+        {fmt(toDisp(rate, unit), unit === 'kg' ? 1 : 0)} {unit}/WEEK{picked ? '  ✓' : ''}
+      </Text>
+      <Text style={{ color: C.ink, fontSize: 26, fontFamily: F.cond, marginTop: 2 }}>{data ? data.target : '—'}<Text style={{ fontSize: 13, color: C.mut }}> cal/day</Text></Text>
+      <Text style={[s.mut, { marginTop: 2 }]}>{data?.date ? `Goal ~${projFmt(data.date)}` : '—'}</Text>
+      {data?.floored ? <Text style={{ color: C.warn, fontSize: 11, marginTop: 2 }}>floored for safety</Text> : null}
+    </Pressable>
   );
 }
 
@@ -288,12 +386,14 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
   const [year, setYear] = useState('');
   const [sex, setSex] = useState<'m' | 'f' | ''>('');
   const [hide, setHide] = useState(false);
+  const [act, setAct] = useState('1.375');
 
   React.useEffect(() => {
     if (!visible || !p) return;
     const u: 'lb' | 'kg' = p.unit === 'kg' ? 'kg' : 'lb';
     setUnitSel(u);
     setHide(!!p.hideWeight);
+    setAct(String(p.activity ?? 1.375));
     setStart(p.startWeight != null ? String(Math.round(toDisp(p.startWeight, u) * 10) / 10) : '');
     setGoal(p.goalWeight != null ? String(Math.round(toDisp(p.goalWeight, u) * 10) / 10) : '');
     if (p.heightIn) {
@@ -320,6 +420,7 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
       birthYear: yr != null && yr > 1900 && yr < new Date().getFullYear() ? Math.round(yr) : null,
       sex: sex || null,
       hideWeight: hide,
+      activity: parseFloat(act) || 1.375,
     });
     onClose();
   };
@@ -350,6 +451,10 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
 
       <Label hint="for BMR">Sex</Label>
       <Segmented value={sex || 'm'} options={[['m', 'Male'], ['f', 'Female']]} onChange={setSex} />
+
+      <Label hint="sets calorie targets">Activity level</Label>
+      <Segmented value={act} options={[['1.2', 'Low'], ['1.375', 'Light'], ['1.55', 'Moderate'], ['1.725', 'High']]} onChange={setAct} />
+      <Text style={[s.mut, { marginTop: 4 }]}>Low = desk job, Light = some walking, Moderate = exercise 3-5×/wk, High = hard training or active job.</Text>
 
       <Pressable onPress={() => setHide((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.nav, padding: 12, marginTop: 14 }}>
         <View style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: hide ? C.bad : C.deep, justifyContent: 'center' }}>

@@ -36,7 +36,11 @@ export const amountLabel = (amount: number, unit: string) => `${+amount.toFixed(
 export const GENERIC: FoodBase[] = [
   { name: 'Chicken breast, cooked', per: '100g', cal: 165, p: 31, c: 0, f: 3.6 },
   { name: 'Chicken thigh, cooked', per: '100g', cal: 209, p: 26, c: 0, f: 11 },
+  { name: 'Ground beef 93/7 lean, cooked', per: '100g', cal: 172, p: 27, c: 0, f: 10 },
+  { name: 'Ground beef 90/10 lean, cooked', per: '100g', cal: 196, p: 26, c: 0, f: 10 },
   { name: 'Ground beef 85/15, cooked', per: '100g', cal: 250, p: 26, c: 0, f: 15 },
+  { name: 'Ground beef 80/20, cooked', per: '100g', cal: 272, p: 26, c: 0, f: 18 },
+  { name: 'Ground turkey 93/7, cooked', per: '100g', cal: 176, p: 27, c: 0, f: 7 },
   { name: 'Steak, sirloin, cooked', per: '100g', cal: 206, p: 29, c: 0, f: 9 },
   { name: 'Pork chop, cooked', per: '100g', cal: 231, p: 26, c: 0, f: 13 },
   { name: 'Bacon, cooked', per: '100g', cal: 541, p: 37, c: 1.4, f: 42 },
@@ -45,7 +49,10 @@ export const GENERIC: FoodBase[] = [
   { name: 'Shrimp, cooked', per: '100g', cal: 99, p: 24, c: 0.2, f: 0.3 },
   { name: 'Egg, large', per: 'serving', cal: 72, p: 6.3, c: 0.4, f: 4.8, gramsPerServing: 50 },
   { name: 'Egg white, large', per: 'serving', cal: 17, p: 3.6, c: 0.2, f: 0.1, gramsPerServing: 33 },
+  { name: 'White rice, long grain, cooked', per: '100g', cal: 130, p: 2.7, c: 28, f: 0.3 },
   { name: 'White rice, cooked', per: '100g', cal: 130, p: 2.7, c: 28, f: 0.3 },
+  { name: 'Jasmine rice, cooked', per: '100g', cal: 129, p: 2.7, c: 28, f: 0.2 },
+  { name: 'Basmati rice, cooked', per: '100g', cal: 121, p: 3.5, c: 25, f: 0.4 },
   { name: 'Brown rice, cooked', per: '100g', cal: 112, p: 2.6, c: 24, f: 0.9 },
   { name: 'Pasta, cooked', per: '100g', cal: 157, p: 5.8, c: 31, f: 0.9 },
   { name: 'Bread, white', per: 'serving', cal: 75, p: 2.6, c: 14, f: 1, gramsPerServing: 28 },
@@ -101,10 +108,22 @@ export const GENERIC: FoodBase[] = [
 export const searchGeneric = (q: string) => {
   const f = q.trim().toLowerCase();
   if (!f) return [];
-  const words = f.split(/\s+/);
-  const match = (x: FoodBase) => words.every((w) => x.name.toLowerCase().includes(w));
+  // Split into words; drop pure punctuation. "Core" words are the letter-words
+  // that carry meaning ("ground", "beef", "cooked"); numbers/slashes ("93", "/",
+  // "7") only boost ranking so typing extra detail never hides a good match.
+  const words = f.split(/[\s,/]+/).filter(Boolean);
+  const core = words.filter((w) => /[a-z]{3,}/.test(w));
+  const need = Math.max(1, Math.ceil(core.length / 2)); // match at least half the real words
+  const score = (x: FoodBase) => {
+    const n = x.name.toLowerCase();
+    const coreHits = core.filter((w) => n.includes(w)).length;
+    if (core.length && coreHits < need) return 0;
+    return words.filter((w) => n.includes(w)).length; // full score includes numbers like 93/7
+  };
+  const rank = (list: FoodBase[]) => list.map((x) => ({ x, s: score(x) })).filter((o) => o.s > 0);
   // Fast-food matches first when the query names a chain, then common foods.
-  return [...FASTFOOD.filter(match), ...GENERIC.filter(match)].slice(0, 12);
+  const all = [...rank(FASTFOOD), ...rank(GENERIC)].sort((a, b) => b.s - a.s);
+  return all.map((o) => o.x).slice(0, 12);
 };
 
 // California / SoCal fast-food menu items (per item). Published nutrition, approximate — chains tweak recipes.

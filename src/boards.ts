@@ -68,6 +68,44 @@ export function poundForPoundBoard(ws: Workout[], members: Record<string, Member
   return rows.sort((a, b) => b.value - a.value);
 }
 
+/* ---------- consistency streaks ---------- */
+const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+const prevWeek = (wkMs: number) => weekStart(new Date(wkMs - 4 * 864e5)); // safely step to the previous Monday
+
+// Current run of consecutive calendar days with at least one workout (today or yesterday counts as live).
+export function dayStreakBoard(ws: Workout[]): Row[] {
+  const days: Record<string, Set<string>> = {};
+  ws.forEach((w) => { (days[w.by] ||= new Set()).add(dayKey(w.at)); });
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const rows: Row[] = [];
+  Object.entries(days).forEach(([id, set]) => {
+    const has = (d: Date) => set.has(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+    const d = new Date(today);
+    if (!has(d)) d.setDate(d.getDate() - 1); // haven't trained yet today — don't break the streak
+    let streak = 0;
+    while (has(d)) { streak++; d.setDate(d.getDate() - 1); }
+    if (streak > 0) rows.push({ id, value: streak, label: `${streak} day${streak === 1 ? '' : 's'} 🔥` });
+  });
+  return rows.sort((a, b) => b.value - a.value);
+}
+
+// Current run of consecutive weeks that each had 5+ workout days.
+export function weekStreakBoard(ws: Workout[]): Row[] {
+  const weeks: Record<string, Record<number, Set<string>>> = {};
+  ws.forEach((w) => { const wk = weekStart(new Date(w.at)); (((weeks[w.by] ||= {})[wk]) ||= new Set()).add(dayKey(w.at)); });
+  const cur = weekStart();
+  const rows: Row[] = [];
+  Object.entries(weeks).forEach(([id, byWeek]) => {
+    const full = (k: number) => (byWeek[k]?.size || 0) >= 5;
+    let wk = cur;
+    if (!full(wk)) wk = prevWeek(wk); // this week not finished — don't break the streak yet
+    let streak = 0;
+    while (full(wk)) { streak++; wk = prevWeek(wk); }
+    if (streak > 0) rows.push({ id, value: streak, label: `${streak} week${streak === 1 ? '' : 's'} 🔥` });
+  });
+  return rows.sort((a, b) => b.value - a.value);
+}
+
 /* ---------- weight-loss boards (use shared bodyLb + startLb) ---------- */
 export function weightLossBoard(members: Record<string, Member>, unit: 'lb' | 'kg'): Row[] {
   const rows: Row[] = [];

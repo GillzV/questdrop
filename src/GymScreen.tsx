@@ -6,7 +6,7 @@ import { C, F } from './theme';
 import { Icon } from './Icon';
 import { fmtDay, fmtTime, useStore } from './store';
 import { rid } from './api';
-import { countBoard, PRESET_EXERCISES, poundForPoundBoard, prBoard, relativeBoard, toUnit, volumeBoard } from './boards';
+import { countBoard, dayStreakBoard, PRESET_EXERCISES, poundForPoundBoard, prBoard, relativeBoard, toUnit, volumeBoard, weekStreakBoard } from './boards';
 import { Leaderboard } from './Leaderboard';
 import type { Workout, WorkoutSet } from './types';
 
@@ -151,6 +151,10 @@ export function GymBoards() {
     <>
       <Leaderboard title="Workouts this week" rows={countBoard(ws)} empty="No workouts logged this week yet." />
       <Leaderboard title="Weight lifted this week" rows={volumeBoard(ws, unit)} empty="Weight × reps, added up. Log a workout to get on the board." />
+
+      <Text style={s.sec}>CONSISTENCY</Text>
+      <Leaderboard title="Day streak (days in a row)" rows={dayStreakBoard(ws)} empty="Train on back-to-back days to start a streak." />
+      <Leaderboard title="Week streak (weeks of 5+ days)" rows={weekStreakBoard(ws)} empty="Hit 5 workout days in a week, then keep it going." />
 
       <Text style={s.sec}>STRONGEST LIFT</Text>
       <Segmented value={mode} options={[['total', 'Total weight'], ['perlb', 'Per pound']]} onChange={setMode} />

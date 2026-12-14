@@ -100,6 +100,7 @@ export type Profile = {
   birthYear?: number | null; // for BMR age
   sex?: 'm' | 'f' | null; // for BMR formula
   hideWeight?: boolean; // hide my weight from the group leaderboards (default: shared)
+  usdaKey?: string | null; // optional free USDA FoodData Central API key for richer food search
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

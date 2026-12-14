@@ -2,12 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { useStore } from './store';
-import { C } from './theme';
+import { C, F } from './theme';
 import { WeightEntry } from './types';
 import { Btn, Card, Field, Label, Screen, Segmented, Sheet, s } from './ui';
 
-const GREEN = '#1f6b47';
-const GREENL = '#2e9c67';
+const GREENL = C.ok; // progress accent, on-theme
 
 /* ---------- unit + math helpers (weights are stored in lb) ---------- */
 const LB_PER_KG = 2.2046226218;
@@ -70,37 +69,33 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
         </Pressable>
       }
     >
-      {/* ---- hero stat card (styled like the progress overlay) ---- */}
-      <View style={{ borderRadius: 14, overflow: 'hidden', marginBottom: 12, borderWidth: 1, borderColor: C.line }}>
-        <View style={{ backgroundColor: GREEN, paddingVertical: 10, alignItems: 'center' }}>
-          <Text style={{ color: '#fff', fontWeight: '800', letterSpacing: 1 }}>
-            {entries[0] ? dateLong(entries[0].at) : dateLong(Date.now())}
-          </Text>
+      {/* ---- hero stat card (app dark theme) ---- */}
+      <View style={{ backgroundColor: C.nav, borderTopWidth: 3, borderTopColor: C.pink, padding: 14, marginBottom: 12 }}>
+        <Text style={{ fontFamily: F.condB, fontSize: 13, color: C.mut, letterSpacing: 1 }}>
+          {entries[0] ? dateLong(entries[0].at) : dateLong(Date.now())}
+        </Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 6 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: F.cond, fontSize: 22, color: C.ink }}>DOWN SO FAR</Text>
+            <Text style={s.mut}>
+              {startLb != null ? `Started at ${fmt(toDisp(startLb, U), 1)} ${U}` : 'Set a starting weight'}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={{ fontFamily: F.cond, fontSize: 46, lineHeight: 48, color: downLb != null ? C.ok : C.mut }}>
+              {downLb != null ? fmt(Math.abs(toDisp(downLb, U)), 1) : '—'}
+              <Text style={{ fontFamily: F.condB, fontSize: 20, color: C.mut }}> {U}</Text>
+            </Text>
+            {downLb != null && U === 'lb' ? (
+              <Text style={s.mut}>{fmt(Math.abs(downLb) / LB_PER_KG, 1)} kg</Text>
+            ) : null}
+          </View>
         </View>
-        <View style={{ backgroundColor: '#f6f4ec', padding: 16 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <View>
-              <Text style={{ color: '#2b3a33', fontWeight: '800', fontSize: 16, letterSpacing: 1 }}>DOWN SO FAR</Text>
-              <Text style={{ color: '#6b7a72', marginTop: 2 }}>
-                {startLb != null ? `Started at ${fmt(toDisp(startLb, U), 1)} ${U}` : 'Set a starting weight'}
-              </Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ color: GREEN, fontWeight: '900', fontSize: 44, lineHeight: 46 }}>
-                {downLb != null ? fmt(Math.abs(toDisp(downLb, U)), 1) : '—'}
-                <Text style={{ fontSize: 20, fontWeight: '800' }}> {U}</Text>
-              </Text>
-              {downLb != null && U === 'lb' ? (
-                <Text style={{ color: '#6b7a72' }}>{fmt(Math.abs(downLb) / LB_PER_KG, 1)} kg</Text>
-              ) : null}
-            </View>
-          </View>
-          <View style={{ height: 1, backgroundColor: '#d9d4c4', marginVertical: 12 }} />
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <HeroStat label="Current" value={currentLb != null ? `${fmt(toDisp(currentLb, U), 1)} ${U}` : '—'} />
-            <HeroStat label="Goal" value={goalLb != null ? `${fmt(toDisp(goalLb, U), 1)} ${U}` : 'Not set'} />
-            <HeroStat label="To go" value={toGoLb != null ? `${fmt(Math.abs(toDisp(toGoLb, U)), 1)} ${U}` : '—'} />
-          </View>
+        <View style={{ height: 1, backgroundColor: C.line, marginVertical: 12 }} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <HeroStat label="Current" value={currentLb != null ? `${fmt(toDisp(currentLb, U), 1)} ${U}` : '—'} />
+          <HeroStat label="Goal" value={goalLb != null ? `${fmt(toDisp(goalLb, U), 1)} ${U}` : 'Not set'} align="center" />
+          <HeroStat label="To go" value={toGoLb != null ? `${fmt(Math.abs(toDisp(toGoLb, U)), 1)} ${U}` : '—'} align="right" />
         </View>
       </View>
 
@@ -189,11 +184,11 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-function HeroStat({ label, value }: { label: string; value: string }) {
+function HeroStat({ label, value, align = 'left' }: { label: string; value: string; align?: 'left' | 'center' | 'right' }) {
   return (
-    <View>
-      <Text style={{ color: '#8a9890', fontSize: 11, fontWeight: '800', letterSpacing: 1 }}>{label.toUpperCase()}</Text>
-      <Text style={{ color: '#2b3a33', fontSize: 18, fontWeight: '800', marginTop: 2 }}>{value}</Text>
+    <View style={{ alignItems: align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start' }}>
+      <Text style={{ color: C.mut, fontSize: 11, fontFamily: F.condB, letterSpacing: 1 }}>{label.toUpperCase()}</Text>
+      <Text style={{ color: C.ink, fontSize: 18, fontFamily: F.condB, marginTop: 2 }}>{value}</Text>
     </View>
   );
 }

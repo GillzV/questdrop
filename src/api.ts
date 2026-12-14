@@ -260,13 +260,61 @@ export async function lookupBarcode(code: string): Promise<FoodHit | null> {
 }
 
 /** Text-searches the Open Food Facts database (branded/packaged foods), like MyFitnessPal. */
-export async function searchFoods(q: string): Promise<FoodHit[]> {
-  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=product_name,brands,nutriments,serving_quantity,code`;
-  const r = await fetch(url, { headers: { 'User-Agent': 'QuestDrop/1.3 (Android app; personal use)' } });
+// Open Food Facts, filtered to US products in English and sorted by popularity so
+// mainstream US brands (Great Value, etc.) surface instead of random foreign items.
+async function searchOFF(q: string): Promise<FoodHit[]> {
+  const url = `https://us.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&lc=en&sort_by=unique_scans_n&fields=product_name,brands,nutriments,serving_quantity,code`;
+  const r = await fetch(url, { headers: { 'User-Agent': 'QuestDrop/1.5 (Android app; personal use)' } });
   const j = await r.json();
   const out: FoodHit[] = [];
   for (const p of (j.products || [])) { const b = toBase(p, p.code || null); if (b && b.name !== 'Food') out.push(b); }
   return out;
+}
+
+// USDA FoodData Central — real USDA label data for generic + US branded foods.
+// Only queried when the user supplies a free key (data.gov); DEMO_KEY is too rate-limited.
+async function searchUSDA(q: string, key: string): Promise<FoodHit[]> {
+  const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key)}&query=${encodeURIComponent(q)}&pageSize=15&dataType=${encodeURIComponent('Branded,Foundation,SR Legacy')}`;
+  const r = await fetch(url);
+  if (!r.ok) return [];
+  const j = await r.json();
+  const out: FoodHit[] = [];
+  for (const f of (j.foods || [])) {
+    const label = f.labelNutrients;
+    const nut = (id: number) => { const n = (f.foodNutrients || []).find((x: any) => x.nutrientId === id); return n ? Math.round(Number(n.value) || 0) : 0; };
+    let hit: FoodHit | null = null;
+    if (label && label.calories?.value != null) {
+      // Branded: label values are per serving.
+      const g = f.servingSizeUnit && /^(g|ml)$/i.test(f.servingSizeUnit) ? Number(f.servingSize) || null : null;
+      hit = { name: [f.brandOwner || f.brandName, f.description].filter(Boolean).join(' ').trim(), per: 'serving',
+        cal: Math.round(label.calories.value), p: Math.round(label.protein?.value || 0), c: Math.round(label.carbohydrates?.value || 0), f: Math.round(label.fat?.value || 0),
+        gramsPerServing: g, barcode: f.gtinUpc || null, brand: f.brandOwner || f.brandName || null };
+    } else {
+      // Foundation / SR Legacy: per 100g (1008 kcal, 1003 protein, 1005 carbs, 1004 fat).
+      const cal = nut(1008); if (!cal) continue;
+      hit = { name: f.description || 'Food', per: '100g', cal, p: nut(1003), c: nut(1005), f: nut(1004), gramsPerServing: null, barcode: f.gtinUpc || null, brand: f.brandOwner || null };
+    }
+    if (hit && hit.cal) out.push(hit);
+  }
+  return out;
+}
+
+export async function searchFoods(q: string, usdaKey?: string | null): Promise<FoodHit[]> {
+  const jobs: Promise<FoodHit[]>[] = [searchOFF(q)];
+  if (usdaKey && usdaKey.trim()) jobs.push(searchUSDA(q, usdaKey.trim()));
+  const results = await Promise.allSettled(jobs);
+  const merged: FoodHit[] = [];
+  const seen = new Set<string>();
+  // USDA first when present (more reliable US data), then OFF.
+  for (const res of results.reverse()) {
+    if (res.status !== 'fulfilled') continue;
+    for (const h of res.value) {
+      const key = h.name.toLowerCase().replace(/\s+/g, ' ').trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key); merged.push(h);
+    }
+  }
+  return merged.slice(0, 30);
 }
 
 /* ---------- push notifications via Expo's push service (no server needed) ---------- */

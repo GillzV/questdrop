@@ -63,6 +63,30 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
   );
 }
 
+function DataKeyRow() {
+  const st = useStore();
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState('');
+  useEffect(() => { setKey(st.profile?.usdaKey || ''); }, [open]);
+  const has = !!st.profile?.usdaKey;
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Pressable onPress={() => setOpen((v) => !v)}>
+        <Text style={[s.mut, { color: C.pink }]}>{has ? '✓ USDA data key added' : '+ Add USDA data key for more foods'} {open ? '▴' : '▾'}</Text>
+      </Pressable>
+      {open ? (
+        <View style={{ marginTop: 8 }}>
+          <Text style={s.mut}>Free, instant key from fdc.nal.usda.gov/api-key-signup.html — paste it here for USDA's full food database (generic + US brands) in search.</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <Field value={key} onChangeText={setKey} placeholder="USDA API key" autoCapitalize="none" autoCorrect={false} style={{ flex: 1 }} />
+            <Btn title="Save" kind="pink" onPress={() => { st.saveProfile({ usdaKey: key.trim() || null }); setOpen(false); }} />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onClose: () => void }) {
   const st = useStore();
   const [meal, setMeal] = useState<FoodEntry['meal']>('lunch');
@@ -90,7 +114,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
     if (base || q.trim().length < 3) { setOnline([]); return; }
     timer.current = setTimeout(async () => {
       setSearching(true);
-      try { setOnline(await searchFoods(q.trim())); } catch { /* offline */ }
+      try { setOnline(await searchFoods(q.trim(), st.profile?.usdaKey)); } catch { /* offline */ }
       setSearching(false);
     }, 450);
     return () => { if (timer.current) clearTimeout(timer.current); };
@@ -289,7 +313,8 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           </View>
         );
       })}
-      <Text style={[s.mut, { marginTop: 14 }]}>Your food log is private — only you can see it. Database from Open Food Facts.</Text>
+      <DataKeyRow />
+      <Text style={[s.mut, { marginTop: 10 }]}>Your food log is private — only you can see it. Search uses Open Food Facts (US), plus USDA FoodData Central when a key is added.</Text>
       <AddFood visible={adding} day={day} onClose={() => setAdding(false)} />
     </Screen>
   );

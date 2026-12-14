@@ -292,13 +292,13 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
   const [cm, setCm] = useState('');
   const [year, setYear] = useState('');
   const [sex, setSex] = useState<'m' | 'f' | ''>('');
-  const [share, setShare] = useState(false);
+  const [hide, setHide] = useState(false);
 
   React.useEffect(() => {
     if (!visible || !p) return;
     const u: 'lb' | 'kg' = p.unit === 'kg' ? 'kg' : 'lb';
     setUnitSel(u);
-    setShare(!!p.shareStrength);
+    setHide(!!p.hideWeight);
     setStart(p.startWeight != null ? String(Math.round(toDisp(p.startWeight, u) * 10) / 10) : '');
     setGoal(p.goalWeight != null ? String(Math.round(toDisp(p.goalWeight, u) * 10) / 10) : '');
     if (p.heightIn) {
@@ -324,7 +324,7 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
       heightIn,
       birthYear: yr != null && yr > 1900 && yr < new Date().getFullYear() ? Math.round(yr) : null,
       sex: sex || null,
-      shareStrength: share,
+      hideWeight: hide,
     });
     onClose();
   };
@@ -356,13 +356,13 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
       <Label hint="for BMR">Sex</Label>
       <Segmented value={sex || 'm'} options={[['m', 'Male'], ['f', 'Female']]} onChange={setSex} />
 
-      <Pressable onPress={() => setShare((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.nav, padding: 12, marginTop: 14 }}>
-        <View style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: share ? C.ok : C.deep, justifyContent: 'center' }}>
-          <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', alignSelf: share ? 'flex-end' : 'flex-start' }} />
+      <Pressable onPress={() => setHide((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.nav, padding: 12, marginTop: 14 }}>
+        <View style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: hide ? C.bad : C.deep, justifyContent: 'center' }}>
+          <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', alignSelf: hide ? 'flex-end' : 'flex-start' }} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: C.ink, fontWeight: '700' }}>Strength-to-weight leaderboard</Text>
-          <Text style={s.mut}>Shares your current weight with the group so your per-pound lifts show up. Off = you don't appear there.</Text>
+          <Text style={{ color: C.ink, fontWeight: '700' }}>Hide my weight from leaderboards</Text>
+          <Text style={s.mut}>By default the group sees your weight, loss and per-pound lifts. Turn this on to keep your weight private — you won't appear on the weight or strength-to-weight boards.</Text>
         </View>
       </Pressable>
 

@@ -8,7 +8,20 @@ import { NameSheet } from './LabelSheet';
 import { TripView } from './DrivesScreen';
 import type { Trip, Visit } from './types';
 
-type Ev = { kind: 'visit'; t: number; v: Visit } | { kind: 'trip'; t: number; trip: Trip };
+type Ev = { kind: 'visit'; t: number; v: Visit; endAt: number | null; ids: string[] } | { kind: 'trip'; t: number; trip: Trip };
+
+const nearM = (a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) => {
+  const dLat = (a.latitude - b.latitude) * 111139;
+  const dLng = (a.longitude - b.longitude) * 111139 * Math.cos((a.latitude * Math.PI) / 180);
+  return Math.hypot(dLat, dLng);
+};
+const samePlace = (a: Visit, b: Visit) => (a.placeId && b.placeId ? a.placeId === b.placeId : nearM(a, b) < 160);
+const durLabel = (ms: number) => {
+  const m = Math.max(1, Math.round(ms / 60000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), mm = m % 60;
+  return mm ? `${h}h ${mm}m` : `${h} hour${h === 1 ? '' : 's'}`;
+};
 
 /** Pause / resume / wipe controls for your own history. */
 function MyControls() {
@@ -61,15 +74,44 @@ export function HistoryScreen({ onBack, initialWho }: { onBack: () => void; init
   const start = d0.getTime(), end = start + 864e5;
   const visits = Object.values(st.visits).filter((v) => v.by === who && v.arrivedAt < end && (v.leftAt || Date.now()) >= start);
   const trips = Object.values(st.trips).filter((t) => t.by === who && t.startAt < end && t.endAt >= start);
-  const evs: Ev[] = [...visits.map((v) => ({ kind: 'visit' as const, t: v.arrivedAt, v })), ...trips.map((t) => ({ kind: 'trip' as const, t: t.startAt, trip: t }))].sort((a, b) => b.t - a.t);
+
+  // Build one chronological timeline, then collapse repeated stays at the same
+  // place (with no drive between them) into a single visit that shows total time.
+  type Raw = { kind: 'visit'; v: Visit } | { kind: 'trip'; trip: Trip };
+  const raw: Raw[] = [
+    ...visits.map((v) => ({ kind: 'visit' as const, v })),
+    ...trips.map((t) => ({ kind: 'trip' as const, trip: t })),
+  ].sort((a, b) => (a.kind === 'visit' ? a.v.arrivedAt : a.trip.startAt) - (b.kind === 'visit' ? b.v.arrivedAt : b.trip.startAt));
+  const startOf = (r: Raw) => (r.kind === 'visit' ? r.v.arrivedAt : r.trip.startAt);
+
+  const asc: Ev[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const r = raw[i];
+    if (r.kind === 'trip') { asc.push({ kind: 'trip', t: r.trip.startAt, trip: r.trip }); continue; }
+    const v = r.v;
+    const next = raw[i + 1];
+    const endAt = v.leftAt ?? (next ? startOf(next) : null); // null = still there → "now"
+    const last = asc[asc.length - 1];
+    if (last && last.kind === 'visit' && samePlace(last.v, v)) {
+      last.endAt = endAt; last.ids.push(v.id);
+      if (v.saved && !last.v.saved) last.v = v; // keep a saved copy as the representative
+    } else {
+      asc.push({ kind: 'visit', t: v.arrivedAt, v, endAt, ids: [v.id] });
+    }
+  }
+  const evs: Ev[] = asc.reverse();
   const savedV = Object.values(st.visits).filter((v) => v.saved && v.by === who).sort((a, b) => b.arrivedAt - a.arrivedAt);
   const savedT = Object.values(st.trips).filter((t) => t.saved && t.by === who).sort((a, b) => b.startAt - a.startAt);
   const live = st.live[who];
   const mine = who === st.uid;
   const placeName = (v: Visit) => (v.placeId && st.places[v.placeId]?.name) || placeAt(v.latitude, v.longitude, st.places)?.name || 'Unlabeled spot';
-  const del = (col: 'trips' | 'visits', id: string) => { if (sure !== id) { setSure(id); return; } st.deleteHistory(col, id); setSure(null); };
+  const del = (col: 'trips' | 'visits', id: string, ids?: string[]) => {
+    if (sure !== id) { setSure(id); return; }
+    (ids && ids.length ? ids : [id]).forEach((x) => st.deleteHistory(col, x));
+    setSure(null);
+  };
 
-  const actions = (col: 'trips' | 'visits', item: Trip | Visit, initial: string) => (
+  const actions = (col: 'trips' | 'visits', item: Trip | Visit, initial: string, ids?: string[]) => (
     <View style={[s.row, { gap: 6, marginTop: 8 }]}>
       {col === 'trips' ? <Btn small title="View" onPress={() => setTrip(item.id)} /> : null}
       {col === 'visits' && !placeAt((item as Visit).latitude, (item as Visit).longitude, st.places) ? (
@@ -79,7 +121,7 @@ export function HistoryScreen({ onBack, initialWho }: { onBack: () => void; init
         <>
           <Btn small kind={item.saved ? 'line' : 'pink'} title={item.saved ? '★ Unsave' : '☆ Save'}
             onPress={() => (item.saved ? st.saveHistory(col, item.id, null) : setSaving({ col, id: item.id, initial }))} />
-          <Btn small kind="bad" title={sure === item.id ? 'Tap again' : 'Delete'} onPress={() => del(col, item.id)} />
+          <Btn small kind="bad" title={sure === item.id ? 'Tap again' : 'Delete'} onPress={() => del(col, item.id, ids)} />
         </>
       ) : null}
     </View>
@@ -134,8 +176,8 @@ export function HistoryScreen({ onBack, initialWho }: { onBack: () => void; init
                 {e.kind === 'visit' ? (
                   <>
                     <Text style={{ fontFamily: F.condB, fontSize: 18, color: C.ink }}>📍 {(e.v.savedName || placeName(e.v)).toUpperCase()}{e.v.saved ? ' ★' : ''}</Text>
-                    <Text style={s.mut}>{fmtTime(e.v.arrivedAt)} – {e.v.leftAt ? fmtTime(e.v.leftAt) : 'now'}</Text>
-                    {actions('visits', e.v, placeName(e.v) === 'Unlabeled spot' ? '' : placeName(e.v))}
+                    <Text style={s.mut}>{fmtTime(e.v.arrivedAt)} – {e.endAt ? fmtTime(e.endAt) : 'now'} · {durLabel((e.endAt ?? Date.now()) - e.v.arrivedAt)}{e.endAt ? '' : ' so far'}</Text>
+                    {actions('visits', e.v, placeName(e.v) === 'Unlabeled spot' ? '' : placeName(e.v), e.ids)}
                   </>
                 ) : (
                   <>

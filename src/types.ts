@@ -29,7 +29,8 @@ export type Member = {
   joined: number;
   invite?: string | null;
   alertsOff?: boolean; // member opted out of pings/pranks // invite code used to join (checked by security rules)
-  bodyLb?: number | null; // current bodyweight (lb), published only if they opt into the strength-to-weight board
+  bodyLb?: number | null; // current bodyweight (lb), published for leaderboards unless the member hides it
+  startLb?: number | null; // starting weight (lb), for the weight-loss boards
 };
 
 export type QuestStatus = 'open' | 'submitted' | 'done';
@@ -98,7 +99,7 @@ export type Profile = {
   heightIn?: number | null; // total inches, for BMI/BMR
   birthYear?: number | null; // for BMR age
   sex?: 'm' | 'f' | null; // for BMR formula
-  shareStrength?: boolean; // publish bodyweight so relative-strength (per-pound) leaderboard works
+  hideWeight?: boolean; // hide my weight from the group leaderboards (default: shared)
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

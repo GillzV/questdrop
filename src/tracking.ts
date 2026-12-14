@@ -75,9 +75,10 @@ async function handle(locs: Location.LocationObject[]) {
   for (const l of locs.sort((a, b) => a.timestamp - b.timestamp)) {
     const t = l.timestamp;
     const pt: TrackPoint = { lat: l.coords.latitude, lng: l.coords.longitude, t, mph: 0 };
+    const acc = l.coords.accuracy || 0;
     let mph = l.coords.speed != null && l.coords.speed >= 0 ? l.coords.speed * 2.23694 : -1;
     if (mph < 0 && st.last && t > st.last.t) mph = (meters(st.last, pt) / ((t - st.last.t) / 1000)) * 2.23694;
-    if ((l.coords.accuracy || 0) > 80) mph = Math.min(mph, st.last?.mph ?? 0); // ignore noisy fixes
+    if (acc > 80) mph = Math.min(mph, st.last?.mph ?? 0); // ignore noisy fixes
     pt.mph = Math.max(0, Math.round(mph * 10) / 10);
 
     /* ---- paused: keep sharing live location, but record no drives or visits ---- */
@@ -118,8 +119,13 @@ async function handle(locs: Location.LocationObject[]) {
     }
 
     /* ---- places you stayed at ---- */
+    // You only "leave" a spot when a drive starts (handled above) or you move
+    // well away on a trustworthy fix. GPS drift while sitting still is ignored,
+    // so one stay stays one entry (and keeps counting its hours) instead of
+    // spawning a new "HOME" every few hours.
     if (!st.trip) {
-      if (!st.stay || meters(st.stay, pt) > 150) {
+      const movedAway = st.stay && meters(st.stay, pt) > 200 && acc > 0 && acc <= 75;
+      if (!st.stay || movedAway) {
         if (st.stay?.visitId) {
           const v = await closeVisit(st.stay.visitId, cfg, t);
           api.put(cfg.gid, 'visits', { id: st.stay.visitId, ...v } as Visit).catch(() => {});

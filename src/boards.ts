@@ -68,6 +68,37 @@ export function poundForPoundBoard(ws: Workout[], members: Record<string, Member
   return rows.sort((a, b) => b.value - a.value);
 }
 
+/* ---------- weight-loss boards (use shared bodyLb + startLb) ---------- */
+export function weightLossBoard(members: Record<string, Member>, unit: 'lb' | 'kg'): Row[] {
+  const rows: Row[] = [];
+  Object.values(members).forEach((m) => {
+    if (m.startLb == null || m.bodyLb == null) return;
+    const lostLb = m.startLb - m.bodyLb;
+    const disp = toUnit(Math.abs(lostLb), 'lb', unit);
+    rows.push({ id: m.id, value: lostLb, label: `${lostLb >= 0 ? '▼' : '▲'} ${disp.toFixed(1)} ${unit}` });
+  });
+  return rows.sort((a, b) => b.value - a.value);
+}
+
+export function weightLossPctBoard(members: Record<string, Member>): Row[] {
+  const rows: Row[] = [];
+  Object.values(members).forEach((m) => {
+    if (m.startLb == null || m.bodyLb == null || m.startLb <= 0) return;
+    const pct = ((m.startLb - m.bodyLb) / m.startLb) * 100;
+    rows.push({ id: m.id, value: pct, label: `${pct >= 0 ? '▼' : '▲'} ${Math.abs(pct).toFixed(1)}%` });
+  });
+  return rows.sort((a, b) => b.value - a.value);
+}
+
+export function currentWeightBoard(members: Record<string, Member>, unit: 'lb' | 'kg'): Row[] {
+  const rows: Row[] = [];
+  Object.values(members).forEach((m) => {
+    if (m.bodyLb == null) return;
+    rows.push({ id: m.id, value: m.bodyLb, label: `${toUnit(m.bodyLb, 'lb', unit).toFixed(1)} ${unit}` });
+  });
+  return rows.sort((a, b) => b.value - a.value); // heaviest first
+}
+
 export function volumeBoard(ws: Workout[], unit: 'lb' | 'kg', since = weekStart()): Row[] {
   const t: Record<string, number> = {};
   ws.filter((w) => w.at >= since).forEach((w) => w.sets.forEach((s) => { t[w.by] = (t[w.by] || 0) + toUnit(s.weight, w.unit, unit) * s.reps; }));

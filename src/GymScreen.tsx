@@ -147,7 +147,6 @@ export function GymBoards() {
   const [mode, setMode] = useState<'total' | 'perlb'>('total');
   const pick = ex && done.includes(ex) ? ex : done.includes('Bench press') ? 'Bench press' : done[0];
   const anyShared = Object.values(st.members).some((m) => m.bodyLb);
-  const mine = st.members[st.uid!]?.bodyLb;
   return (
     <>
       <Leaderboard title="Workouts this week" rows={countBoard(ws)} empty="No workouts logged this week yet." />
@@ -168,7 +167,7 @@ export function GymBoards() {
         <Leaderboard
           title={`${pick} — per pound`}
           rows={relativeBoard(ws, st.members, pick)}
-          empty={mine ? 'No one with this lift has shared their weight yet.' : 'Turn on strength-to-weight in the Weight tracker’s Setup to join this board.'}
+          empty="Log this lift and a weigh-in (in the Weight tracker) to appear. Weight is shared unless you hide it in Setup."
         />
       )}
 
@@ -176,7 +175,7 @@ export function GymBoards() {
       <Leaderboard
         title="Bench + Squat + Deadlift ÷ bodyweight"
         rows={poundForPoundBoard(ws, st.members)}
-        empty={anyShared ? 'Log a bench, squat or deadlift to appear here.' : 'Turn on strength-to-weight in the Weight tracker’s Setup, then log the big lifts.'}
+        empty={anyShared ? 'Log a bench, squat or deadlift to appear here.' : 'Log the big lifts and a weigh-in to appear. Weight is shared unless you hide it in Setup.'}
       />
     </>
   );

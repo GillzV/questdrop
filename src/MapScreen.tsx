@@ -332,9 +332,9 @@ export function MapScreen() {
           else if (q.where === 'map') { setPending({ q, reward }); closeAll(); setMode('quest'); }
           else { st.addQuest(q, reward); setCard(q.id); st.showToast('Quest created'); }
         }} />
-      <ProofSheet visible={!!proofQ} eyebrow="Submit quest" title={proofQ?.title || ''} submitLabel="Submit for review"
-        lead={`Add a photo or short video as proof, or just submit. ${proofQ && proofQ.by !== st.uid ? st.name(proofQ.by) : 'Someone else in the group'} will approve or deny it.`}
-        onSubmit={async (img, video, note) => { await st.submitProof(proofQ!, img, video, note); st.showToast('Submitted — waiting for review'); }}
+      <ProofSheet visible={!!proofQ} eyebrow="Submit quest" title={proofQ?.title || ''} submitLabel={proofQ && proofQ.by === st.uid ? 'Mark done' : 'Submit for review'}
+        lead={proofQ && proofQ.by === st.uid ? 'This is your own quest, so it’ll be marked done right away — proof is optional.' : `Add a photo or short video as proof, or just submit. ${proofQ ? st.name(proofQ.by) : 'The creator'} will approve or deny it.`}
+        onSubmit={async (img, video, note) => { const self = proofQ!.by === st.uid; await st.submitProof(proofQ!, img, video, note); st.showToast(self ? 'Quest completed ✓' : 'Submitted — waiting for review'); }}
         onClose={() => setProofQ(null)} />
       <ProofSheet visible={!!deliverR} eyebrow="Give reward" title={deliverR?.text || ''} submitLabel="Mark as given"
         lead={`Optional: add a photo or video showing you gave it to ${st.name(deliverR?.claimedBy)}.`}

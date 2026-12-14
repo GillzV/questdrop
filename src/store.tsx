@@ -377,9 +377,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!code) return;
       let vid: string | null = null;
       if (video) vid = await uploadVideo(code, video, uid!);
-      await api.put(code, 'quests', { ...q, status: 'submitted', proof: { by: uid!, img, video: vid, note, at: Date.now() }, denied: null, editedAt: Date.now() }).catch(fail);
-      const to = q.by === uid ? everyoneElse() : [q.by];
-      api.sendPush(tokensFor(to), `${profile?.name} finished a quest`, `${q.title} — tap to approve or deny`);
+      const proof = { by: uid!, img, video: vid, note, at: Date.now() };
+      // You made this quest yourself → nobody needs to approve it; mark it done.
+      const selfMade = q.by === uid;
+      await api.put(code, 'quests', { ...q, status: selfMade ? 'done' : 'submitted', proof, reviewer: selfMade ? uid! : null, doneAt: selfMade ? Date.now() : null, denied: null, editedAt: Date.now() }).catch(fail);
+      if (selfMade) api.sendPush(tokensFor(everyoneElse()), 'Quest completed', `${profile?.name} completed “${q.title}”`);
+      else api.sendPush(tokensFor([q.by]), `${profile?.name} finished a quest`, `${q.title} — tap to approve or deny`);
     },
 
     async review(q, ok, note) {

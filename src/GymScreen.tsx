@@ -6,7 +6,7 @@ import { C, F } from './theme';
 import { Icon } from './Icon';
 import { fmtDay, fmtTime, useStore } from './store';
 import { rid } from './api';
-import { countBoard, PRESET_EXERCISES, prBoard, toUnit, volumeBoard } from './boards';
+import { countBoard, PRESET_EXERCISES, poundForPoundBoard, prBoard, relativeBoard, toUnit, volumeBoard } from './boards';
 import { Leaderboard } from './Leaderboard';
 import type { Workout, WorkoutSet } from './types';
 
@@ -144,18 +144,40 @@ export function GymBoards() {
   const ws = Object.values(st.workouts);
   const done = [...new Set(ws.flatMap((w) => w.sets.map((x) => x.exercise)))];
   const [ex, setEx] = useState<string | null>(null);
+  const [mode, setMode] = useState<'total' | 'perlb'>('total');
   const pick = ex && done.includes(ex) ? ex : done.includes('Bench press') ? 'Bench press' : done[0];
+  const anyShared = Object.values(st.members).some((m) => m.bodyLb);
+  const mine = st.members[st.uid!]?.bodyLb;
   return (
     <>
       <Leaderboard title="Workouts this week" rows={countBoard(ws)} empty="No workouts logged this week yet." />
       <Leaderboard title="Weight lifted this week" rows={volumeBoard(ws, unit)} empty="Weight × reps, added up. Log a workout to get on the board." />
-      <Text style={s.sec}>HEAVIEST LIFT (PR)</Text>
+
+      <Text style={s.sec}>STRONGEST LIFT</Text>
+      <Segmented value={mode} options={[['total', 'Total weight'], ['perlb', 'Per pound']]} onChange={setMode} />
       {done.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 10 }}>
           {done.map((e) => <Chip key={e} label={e} on={pick === e} onPress={() => setEx(e)} />)}
         </ScrollView>
       ) : null}
-      {pick ? <Leaderboard title={pick} rows={prBoard(ws, pick, unit)} empty="" /> : <Text style={s.mut}>Log a lift to see personal records.</Text>}
+      {!pick ? (
+        <Text style={s.mut}>Log a lift to see the board.</Text>
+      ) : mode === 'total' ? (
+        <Leaderboard title={pick} rows={prBoard(ws, pick, unit)} empty="" />
+      ) : (
+        <Leaderboard
+          title={`${pick} — per pound`}
+          rows={relativeBoard(ws, st.members, pick)}
+          empty={mine ? 'No one with this lift has shared their weight yet.' : 'Turn on strength-to-weight in the Weight tracker’s Setup to join this board.'}
+        />
+      )}
+
+      <Text style={s.sec}>POUND-FOR-POUND (BIG 3)</Text>
+      <Leaderboard
+        title="Bench + Squat + Deadlift ÷ bodyweight"
+        rows={poundForPoundBoard(ws, st.members)}
+        empty={anyShared ? 'Log a bench, squat or deadlift to appear here.' : 'Turn on strength-to-weight in the Weight tracker’s Setup, then log the big lifts.'}
+      />
     </>
   );
 }

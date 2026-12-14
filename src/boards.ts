@@ -1,4 +1,4 @@
-import type { Quest, Trip, Workout } from './types';
+import type { Member, Quest, Trip, Workout } from './types';
 
 export const PRESET_EXERCISES: [string, string[]][] = [
   ['Chest', ['Bench press', 'Incline bench press', 'Dumbbell bench press', 'Incline dumbbell press', 'Chest fly', 'Push-up', 'Dip']],
@@ -23,6 +23,49 @@ export function prBoard(ws: Workout[], exercise: string, unit: 'lb' | 'kg'): Row
     if (!best[w.by] || v > best[w.by].w) best[w.by] = { w: v, reps: s.reps };
   }));
   return Object.entries(best).map(([id, b]) => ({ id, value: b.w, label: `${Math.round(b.w)} ${unit} × ${b.reps}` })).sort((a, b) => b.value - a.value);
+}
+
+// Best single-rep-adjusted lift per member for one exercise, in lb (for ratios).
+function bestLiftLb(ws: Workout[]): Record<string, Record<string, number>> {
+  // by -> exercise -> best weight in lb
+  const best: Record<string, Record<string, number>> = {};
+  ws.forEach((w) => w.sets.forEach((s) => {
+    if (s.reps <= 0 || s.weight <= 0) return;
+    const lb = toUnit(s.weight, w.unit, 'lb');
+    best[w.by] ||= {};
+    if (!best[w.by][s.exercise] || lb > best[w.by][s.exercise]) best[w.by][s.exercise] = lb;
+  }));
+  return best;
+}
+
+// Strength-per-pound for ONE exercise: best lift ÷ current bodyweight.
+export function relativeBoard(ws: Workout[], members: Record<string, Member>, exercise: string): Row[] {
+  const best = bestLiftLb(ws);
+  const rows: Row[] = [];
+  Object.entries(best).forEach(([id, byEx]) => {
+    const liftLb = byEx[exercise];
+    const bw = members[id]?.bodyLb;
+    if (!liftLb || !bw || bw <= 0) return;
+    const ratio = liftLb / bw;
+    rows.push({ id, value: ratio, label: `${ratio.toFixed(2)}× BW  ·  ${Math.round(liftLb)}@${Math.round(bw)}` });
+  });
+  return rows.sort((a, b) => b.value - a.value);
+}
+
+// Classic "pound-for-pound": (best bench + squat + deadlift) ÷ bodyweight.
+const BIG3 = ['Bench press', 'Squat', 'Deadlift'];
+export function poundForPoundBoard(ws: Workout[], members: Record<string, Member>): Row[] {
+  const best = bestLiftLb(ws);
+  const rows: Row[] = [];
+  Object.entries(best).forEach(([id, byEx]) => {
+    const bw = members[id]?.bodyLb;
+    if (!bw || bw <= 0) return;
+    const total = BIG3.reduce((sum, e) => sum + (byEx[e] || 0), 0);
+    if (total <= 0) return;
+    const have = BIG3.filter((e) => byEx[e]).length;
+    rows.push({ id, value: total / bw, label: `${(total / bw).toFixed(2)}× BW  ·  ${Math.round(total)} lb${have < 3 ? ` (${have}/3)` : ''}` });
+  });
+  return rows.sort((a, b) => b.value - a.value);
 }
 
 export function volumeBoard(ws: Workout[], unit: 'lb' | 'kg', since = weekStart()): Row[] {

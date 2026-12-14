@@ -315,6 +315,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (code && members[uid!] && (p.name !== undefined || p.color !== undefined || p.photo !== undefined)) {
         await api.saveMember(code, { ...members[uid!], name: np.name, color: np.color, photo: np.photo }).catch(fail);
       }
+      // Publish or withdraw bodyweight for the per-pound board when the toggle changes.
+      if (p.shareStrength !== undefined && code && members[uid!]) {
+        const latest = Object.values(weights).sort((a, b) => b.at - a.at)[0];
+        const bodyLb = np.shareStrength ? (latest?.lb ?? np.startWeight ?? null) : null;
+        await api.saveMember(code, { ...members[uid!], bodyLb }).catch(() => {});
+      }
     },
 
     async createGroup(gname) {
@@ -467,6 +473,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // Capture the starting weight from the very first log if you never set one.
       if (profile && (profile.startWeight == null) && Object.keys(weights).length === 0) {
         await saveProfileRaw({ ...profile, startWeight: lb }).catch(() => {});
+      }
+      // Publish current bodyweight for the per-pound leaderboard, if opted in.
+      if (profile?.shareStrength && code && members[uid]) {
+        await api.saveMember(code, { ...members[uid], bodyLb: lb }).catch(() => {});
       }
     },
     async deleteWeight(id) { if (uid) await api.delWeight(uid, id).catch(fail); },

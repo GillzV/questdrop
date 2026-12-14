@@ -53,6 +53,7 @@ export type Quest = {
   denied: { by: string; note: string; at: number } | null;
   reviewer: string | null;
   doneAt?: number | null;
+  editedAt?: number | null;
   spot?: string | null; // store/business the pin is at, e.g. Starbucks
   list?: ChecklistItem[] | null; // optional checklist, e.g. a shopping list
   image?: string | null; // optional attached photo (small data URI), e.g. a photo of a list
@@ -92,7 +93,7 @@ export type Profile = {
   trollCode?: string | null; // owner's secret code to fire the virus prank // 0/null = recording; Infinity-like big number = until resumed
 };
 
-export type ChecklistItem = { id: string; text: string; done: boolean; by: string };
+export type ChecklistItem = { id: string; text: string; done: boolean; by: string; doneAt?: number | null; doneBy?: string | null };
 export type Checklist = { id: string; title: string; items: ChecklistItem[]; private: boolean; createdBy: string; created: number };
 
 export type WorkoutSet = { exercise: string; weight: number; reps: number };

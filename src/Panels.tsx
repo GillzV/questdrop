@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Avatar, Btn, Chip, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
-import { fmtDay, questIcon, questPlaceId, rewardCompleters, rewardStatus, useStore } from './store';
+import { fmtDay, fmtWhen, questIcon, questPlaceId, rewardCompleters, rewardStatus, useStore } from './store';
 import { whereText, VideoProof } from './QuestCard';
 import { PLACE_KINDS } from './Dialogs';
 import type { Place, Quest, Reward } from './types';
@@ -26,6 +26,7 @@ function Item({ q, onPress, isNew, select }: { q: Quest; onPress: () => void; is
       <View style={{ flex: 1 }}>
         <Text style={ps.t} numberOfLines={1}>{isNew ? <Text style={{ color: C.pink }}>! </Text> : null}{q.title.toUpperCase()}</Text>
         <Text style={s.mut} numberOfLines={1}>{st.name(q.by)} → {st.name(q.for)} · {whereText(q, st)}</Text>
+        <Text style={[s.mut, { fontSize: 12 }]} numberOfLines={1}>{q.status === 'done' && q.doneAt ? 'Done ' + fmtWhen(q.doneAt) : 'Created ' + fmtWhen(q.created)}</Text>
       </View>
       <Text style={[ps.st, { color: stl[1] }]}>{stl[0].toUpperCase()}</Text>
     </Pressable>

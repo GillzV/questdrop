@@ -362,7 +362,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       api.sendPush(tokensFor(to), 'New quest from ' + (profile?.name || 'someone'), q.title + (rewardText ? ' · Reward: ' + rewardText : ''));
     },
 
-    async updateQuest(q) { if (code) await api.put(code, 'quests', q).catch(fail); },
+    async updateQuest(q) { if (code) await api.put(code, 'quests', { ...q, editedAt: Date.now() }).catch(fail); },
 
     async deleteQuests(ids) {
       if (!code) return 0;
@@ -377,7 +377,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!code) return;
       let vid: string | null = null;
       if (video) vid = await uploadVideo(code, video, uid!);
-      await api.put(code, 'quests', { ...q, status: 'submitted', proof: { by: uid!, img, video: vid, note, at: Date.now() }, denied: null }).catch(fail);
+      await api.put(code, 'quests', { ...q, status: 'submitted', proof: { by: uid!, img, video: vid, note, at: Date.now() }, denied: null, editedAt: Date.now() }).catch(fail);
       const to = q.by === uid ? everyoneElse() : [q.by];
       api.sendPush(tokensFor(to), `${profile?.name} finished a quest`, `${q.title} — tap to approve or deny`);
     },
@@ -386,7 +386,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!code || !q.proof) return;
       const who = q.proof.by;
       if (ok) {
-        await api.put(code, 'quests', { ...q, status: 'done', reviewer: uid!, doneAt: Date.now() }).catch(fail);
+        await api.put(code, 'quests', { ...q, status: 'done', reviewer: uid!, doneAt: Date.now(), editedAt: Date.now() }).catch(fail);
         api.sendPush(tokensFor([who]), 'Quest approved ✓', q.title);
         api.sendPush(tokensFor(everyoneElse().filter((i) => i !== who)), 'Quest completed', `${name(who)} completed “${q.title}”`);
         Object.values(rewards).forEach((r) => {
@@ -396,7 +396,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       } else {
         if (q.proof.video) api.deleteMedia(code, q.proof.video).catch(() => {});
-        await api.put(code, 'quests', { ...q, status: 'open', proof: null, denied: { by: uid!, note: note || '', at: Date.now() } }).catch(fail);
+        await api.put(code, 'quests', { ...q, status: 'open', proof: null, denied: { by: uid!, note: note || '', at: Date.now() }, editedAt: Date.now() }).catch(fail);
         api.sendPush(tokensFor([who]), 'Quest sent back', `${q.title}: ${note || 'try again'}`);
       }
     },
@@ -536,6 +536,7 @@ export const fmtMi = (m: number | null) => (m == null ? '' : m < 10 ? m.toFixed(
 export function questIcon(q: Quest) { return kindOf(q.kind)[1]; }
 export const fmtTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 export const fmtDay = (t: number) => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+export const fmtWhen = (t: number) => `${new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${fmtTime(t)}`;
 /** Place id for a quest (handles quests made before houses became Places). */
 export function questPlaceId(q: Quest, places: Map_<Place>) {
   if (!q.houseOf) return null;

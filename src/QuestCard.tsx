@@ -5,7 +5,7 @@ import { videoUri } from './photo';
 import { Avatar, Btn, Field, Label, Lightbox, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
-import { fmtMi, miles, questPlaceId, useStore } from './store';
+import { fmtMi, fmtWhen, miles, questPlaceId, useStore } from './store';
 import type { Quest } from './types';
 
 export function whereText(q: Quest, st: ReturnType<typeof useStore>) {
@@ -83,12 +83,15 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
         {q.list && q.list.length ? (
           <View style={{ marginBottom: 8 }}>
             {q.list.map((it) => (
-              <Pressable key={it.id} onPress={() => st.updateQuest({ ...q, list: q.list!.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x)) })}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+              <Pressable key={it.id} onPress={() => st.updateQuest({ ...q, list: q.list!.map((x) => (x.id === it.id ? { ...x, done: !x.done, doneAt: !x.done ? Date.now() : null, doneBy: !x.done ? st.uid! : null } : x)) })}
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 6 }}>
                 <View style={{ width: 26, height: 26, borderWidth: 2, borderColor: C.pink, backgroundColor: it.done ? C.pink : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
                   {it.done ? <Icon name="check" size={16} color={C.deep} stroke={3} /> : null}
                 </View>
-                <Text style={[s.body, it.done && { color: C.mut, textDecorationLine: 'line-through' }]}>{it.text}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.body, it.done && { color: C.mut, textDecorationLine: 'line-through' }]}>{it.text}</Text>
+                  {it.done && it.doneAt ? <Text style={s.mut}>✓ {st.name(it.doneBy)} · {fmtWhen(it.doneAt)}</Text> : null}
+                </View>
               </Pressable>
             ))}
             <Text style={s.mut}>{q.list.filter((x) => x.done).length}/{q.list.length} checked</Text>
@@ -106,6 +109,10 @@ export function QuestCard({ id, onClose, onComplete, onShowMap, onOpenHouse, inH
         <View style={cs.meta}>
           <Text style={s.mut}>📍 {whereText(q, st)}</Text>
           <Text style={s.mut}>For: {st.name(q.for)}</Text>
+          <Text style={s.mut}>Created {fmtWhen(q.created)} by {st.name(q.by)}</Text>
+          {q.status === 'done' && q.doneAt ? <Text style={s.mut}>Completed {fmtWhen(q.doneAt)}{q.reviewer ? ' · approved by ' + st.name(q.reviewer) : ''}</Text>
+            : q.status === 'submitted' && q.proof ? <Text style={s.mut}>Submitted {fmtWhen(q.proof.at)} by {st.name(q.proof.by)}</Text>
+            : q.editedAt && q.editedAt > q.created + 1000 ? <Text style={s.mut}>Last updated {fmtWhen(q.editedAt)}</Text> : null}
         </View>
         {rws.map((r) => (
           <View key={r.id} style={cs.rw}><Icon name="star" size={18} color={C.pink} /><Text style={cs.rwT}>{r.text}{r.claimed ? ' — claimed' : ''}</Text></View>

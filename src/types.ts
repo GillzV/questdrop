@@ -91,7 +91,16 @@ export type Profile = {
   shareLocation?: boolean;
   historyPausedUntil?: number | null;
   trollCode?: string | null; // owner's secret code to fire the virus prank // 0/null = recording; Infinity-like big number = until resumed
+  // Weight tracking (all private, stored per-user). Weights are canonical in lb.
+  startWeight?: number | null; // lb — the day-one weight you started at
+  goalWeight?: number | null; // lb — target
+  heightIn?: number | null; // total inches, for BMI/BMR
+  birthYear?: number | null; // for BMR age
+  sex?: 'm' | 'f' | null; // for BMR formula
 };
+
+// Private weight log entry. lb is canonical; display converts per profile.unit.
+export type WeightEntry = { id: string; at: number; lb: number; note?: string };
 
 export type ChecklistItem = { id: string; text: string; done: boolean; by: string; doneAt?: number | null; doneBy?: string | null };
 export type Checklist = { id: string; title: string; items: ChecklistItem[]; private: boolean; createdBy: string; created: number };

@@ -226,6 +226,13 @@ export function subscribeFood(uid: string, sinceDay: string, onEntries: Listener
   return () => { a(); b(); };
 }
 
+/* ---------- personal weight log (private to you) ---------- */
+export const putWeight = (uid: string, o: { id: string }) => setDoc(doc(db, 'users', uid, 'weights', o.id), clean(o));
+export const delWeight = (uid: string, id: string) => deleteDoc(doc(db, 'users', uid, 'weights', id));
+export function subscribeWeights(uid: string, onRows: Listener) {
+  return onSnapshot(query(collection(db, 'users', uid, 'weights'), orderBy('at', 'desc'), limit(500)), (s) => onRows(toMap(s.docs)), () => {});
+}
+
 export type FoodHit = { name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number; gramsPerServing: number | null; barcode: string | null; brand: string | null };
 
 function toBase(p: any, barcode: string | null): FoodHit | null {

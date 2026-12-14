@@ -9,7 +9,7 @@ import * as api from './api';
 import * as tracking from './tracking';
 import { uploadVideo, PickedVideo } from './photo';
 import type {
-  Alert, AlertKind, Checklist, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, Trip, Visit, Workout,
+  Alert, AlertKind, Checklist, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, Trip, Visit, WeightEntry, Workout,
 } from './types';
 import { kindOf } from './kinds';
 
@@ -24,6 +24,7 @@ type Store = {
   members: Map_<Member>; quests: Map_<Quest>; rewards: Map_<Reward>; places: Map_<Place>;
   lists: Map_<Checklist>; workouts: Map_<Workout>; trips: Map_<Trip>; visits: Map_<Visit>; live: Map_<Live>;
   food: Map_<FoodEntry>; savedFoods: Map_<SavedFood>; groupFoods: Map_<SavedFood>;
+  weights: Map_<WeightEntry>;
   myLoc: LatLng | null; tracking: boolean; seenAt: number; toast: Toast;
   showToast: (t: string) => void;
   name: (id: string | null | undefined) => string;
@@ -57,6 +58,8 @@ type Store = {
   deleteGroupFood: (id: string) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
   deleteSavedFood: (id: string) => Promise<void>;
+  addWeight: (lb: number, note?: string) => Promise<void>;
+  deleteWeight: (id: string) => Promise<void>;
   isAdmin: boolean;
   incomingAlert: Alert | null;
   clearAlert: () => void;
@@ -132,6 +135,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [food, setFood] = useState<Map_<FoodEntry>>({});
   const [savedFoods, setSavedFoods] = useState<Map_<SavedFood>>({});
   const [groupFoods, setGroupFoods] = useState<Map_<SavedFood>>({});
+  const [weights, setWeights] = useState<Map_<WeightEntry>>({});
   const [myLoc, setMyLoc] = useState<LatLng | null>(null);
   const [isTracking, setIsTracking] = useState(false);
   const [incomingAlert, setIncomingAlert] = useState<Alert | null>(null);
@@ -212,6 +216,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!uid) return;
     const since = new Date(); since.setDate(since.getDate() - 30);
     return api.subscribeFood(uid, today(since), setFood, setSavedFoods);
+  }, [uid]);
+
+  // Weight log (private).
+  useEffect(() => {
+    if (!uid) { setWeights({}); return; }
+    return api.subscribeWeights(uid, (rows) => setWeights(rows as Map_<WeightEntry>));
   }, [uid]);
 
   // GPS while the app is open (for distances).
@@ -296,7 +306,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }), [uid]);
 
   const value: Store = useMemo(() => ({
-    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods,
+    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods, weights,
     myLoc, tracking: isTracking, seenAt, toast, showToast, name,
 
     async saveProfile(p) {
@@ -449,6 +459,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     async deleteFood(id) { await api.delFood(uid!, 'food', id).catch(fail); },
     async deleteSavedFood(id) { await api.delFood(uid!, 'foods', id).catch(fail); },
+
+    async addWeight(lb, note) {
+      if (!uid) return;
+      const e: WeightEntry = { id: String(Date.now()), at: Date.now(), lb, ...(note ? { note } : {}) };
+      await api.putWeight(uid, e).catch(fail);
+      // Capture the starting weight from the very first log if you never set one.
+      if (profile && (profile.startWeight == null) && Object.keys(weights).length === 0) {
+        await saveProfileRaw({ ...profile, startWeight: lb }).catch(() => {});
+      }
+    },
+    async deleteWeight(id) { if (uid) await api.delWeight(uid, id).catch(fail); },
     async saveGroupFood(b) { if (code) await api.put(code, 'foods', { ...b, by: uid! }).catch(fail); },
     async deleteGroupFood(id) { if (code) await api.del(code, 'foods', id).catch(fail); },
 
@@ -521,7 +542,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const p: Place = { id: api.rid(), name: nm, kind, latitude: lat, longitude: lng, border: null, rooms: [], members: [], createdBy: uid!, created: Date.now() };
       await api.put(code, 'places', p).catch(fail);
     },
-  }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods,
+  }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods, weights,
     myLoc, isTracking, incomingAlert, isAdmin, seenAt, toast, showToast, name, fail, pausedUntil, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

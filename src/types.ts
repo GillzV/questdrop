@@ -108,6 +108,9 @@ export type Profile = {
 // Private weight log entry. lb is canonical; display converts per profile.unit.
 export type WeightEntry = { id: string; at: number; lb: number; note?: string };
 
+// Private logged exercise (calorie burn), netted against the day's intake.
+export type Exercise = { id: string; day: string; name: string; minutes: number; met: number; kcal: number; at: number };
+
 export type ChecklistItem = { id: string; text: string; done: boolean; by: string; doneAt?: number | null; doneBy?: string | null };
 export type Checklist = { id: string; title: string; items: ChecklistItem[]; private: boolean; createdBy: string; created: number };
 

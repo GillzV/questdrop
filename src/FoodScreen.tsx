@@ -8,6 +8,7 @@ import { Icon } from './Icon';
 import { today, useStore } from './store';
 import { lookupBarcode, searchFoods, FoodHit, rid } from './api';
 import { amountLabel, defaultUnit, FoodBase, scale, searchGeneric, unitsFor } from './foods';
+import { burnKcal, minutesFor, searchActivities } from './activities';
 import type { FoodEntry, SavedFood } from './types';
 
 const MEALS: [FoodEntry['meal'], string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
@@ -60,6 +61,65 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
         <Text pointerEvents="none" style={{ position: 'absolute', top: '58%', left: 0, right: 0, textAlign: 'center', color: '#fff', fontFamily: F.bodyB, fontSize: 16 }}>{locking ? 'Hold steady…' : 'Line up the barcode'}</Text>
       </View>
     </Modal>
+  );
+}
+
+function LogExercise({ visible, day, onClose }: { visible: boolean; day: string; onClose: () => void }) {
+  const st = useStore();
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState<{ name: string; met: number } | null>(null);
+  const [minutes, setMinutes] = useState(30);
+  useEffect(() => { if (visible) { setQ(''); setPicked(null); setMinutes(30); } }, [visible]);
+
+  // Current bodyweight for the burn estimate: latest weigh-in, else starting weight.
+  const latest = Object.values(st.weights).sort((a, b) => b.at - a.at)[0];
+  const weightLb = latest?.lb ?? st.profile?.startWeight ?? null;
+
+  const kcal = picked && weightLb ? burnKcal(picked.met, minutes, weightLb) : 0;
+  const list = searchActivities(q).slice(0, 14);
+
+  const save = async () => {
+    if (!picked || !weightLb || minutes <= 0) return;
+    await st.addExercise({ day, name: picked.name, minutes, met: picked.met, kcal });
+    onClose();
+  };
+
+  return (
+    <Sheet visible={visible} onClose={onClose} eyebrow="Exercise" title="Log a workout">
+      {!weightLb ? (
+        <Card style={{ borderLeftColor: C.warn }}><Text style={s.body}>Log your weight first (Weight tracker) — calorie burn is based on your bodyweight.</Text></Card>
+      ) : null}
+      {!picked ? (
+        <>
+          <Label>Activity</Label>
+          <Field value={q} onChangeText={setQ} placeholder="walk, run, cycling, weights…" autoFocus />
+          <View style={{ marginTop: 8 }}>
+            {list.map((a) => (
+              <Pressable key={a.name} onPress={() => setPicked(a)} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: a.cardio ? C.ok : C.pink, padding: 10, marginBottom: 6 }}>
+                <Text style={[s.body, { flex: 1 }]}>{a.name}</Text>
+                <Text style={s.mut}>{weightLb ? `${burnKcal(a.met, 30, weightLb)} cal / 30 min` : ''}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={{ fontFamily: F.cond, fontSize: 22, color: C.ink }}>{picked.name.toUpperCase()}</Text>
+          <Pressable onPress={() => setPicked(null)}><Text style={[s.mut, { color: C.pink, marginBottom: 10 }]}>‹ change activity</Text></Pressable>
+          <Label>Minutes</Label>
+          <Stepper value={minutes} onChange={(n) => setMinutes(Math.max(1, Math.round(n)))} step={5} min={1} width={80} />
+          <View style={{ backgroundColor: C.nav, borderLeftWidth: 4, borderLeftColor: C.ok, padding: 12, marginTop: 12 }}>
+            <Text style={{ fontFamily: F.cond, fontSize: 36, color: C.ok, lineHeight: 38 }}>{kcal}<Text style={{ fontSize: 16, color: C.mut }}> cal burned</Text></Text>
+            {weightLb ? (
+              <Text style={[s.mut, { marginTop: 4 }]}>
+                To burn 300 cal: ~{minutesFor(picked.met, 300, weightLb)} min · 500 cal: ~{minutesFor(picked.met, 500, weightLb)} min
+              </Text>
+            ) : null}
+          </View>
+          <Btn title="Add to today" kind="pink" onPress={save} disabled={!weightLb} style={{ marginTop: 12 }} />
+        </>
+      )}
+    </Sheet>
   );
 }
 
@@ -263,7 +323,10 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const mult = (f: FoodEntry) => f.amount != null ? 1 : (f.servings || 1); // new entries store final totals; old ones used servings
   const tot = entries.reduce((a, f) => ({ cal: a.cal + f.calories * mult(f), p: a.p + f.protein * mult(f), c: a.c + f.carbs * mult(f), f: a.f + f.fat * mult(f) }), { cal: 0, p: 0, c: 0, f: 0 });
   const goal = st.profile?.calorieGoal || 2000;
-  const left = goal - tot.cal;
+  const exDay = Object.values(st.exercise).filter((e) => e.day === day).sort((a, b) => a.at - b.at);
+  const burned = exDay.reduce((a, e) => a + e.kcal, 0);
+  const left = goal - tot.cal + burned; // exercise earns calories back
+  const [exOpen, setExOpen] = useState(false);
   return (
     <Screen title="Food tracker" onBack={onBack}>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
@@ -277,11 +340,11 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
         <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: F.cond, fontSize: 44, color: left >= 0 ? C.ink : C.bad, lineHeight: 46 }}>{Math.round(Math.abs(left)).toLocaleString()}</Text>
-            <Text style={s.mut}>{left >= 0 ? 'calories left' : 'calories over'} · {Math.round(tot.cal).toLocaleString()} eaten</Text>
+            <Text style={s.mut}>{left >= 0 ? 'calories left' : 'calories over'} · {Math.round(tot.cal).toLocaleString()} eaten{burned ? ` · ${Math.round(burned).toLocaleString()} burned` : ''}</Text>
           </View>
           <Pressable onPress={() => { setGoalText(String(goal)); setGoalEdit(true); }}><Text style={[s.mut, { color: C.pink }]}>Goal {goal} ✎</Text></Pressable>
         </View>
-        <View style={{ height: 10, backgroundColor: C.deep, marginVertical: 10 }}><View style={{ height: 10, width: `${Math.min(100, (tot.cal / goal) * 100)}%`, backgroundColor: left >= 0 ? C.pink : C.bad }} /></View>
+        <View style={{ height: 10, backgroundColor: C.deep, marginVertical: 10 }}><View style={{ height: 10, width: `${Math.min(100, (Math.max(0, tot.cal - burned) / goal) * 100)}%`, backgroundColor: left >= 0 ? C.pink : C.bad }} /></View>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Bar label="Protein" v={tot.p} goal={Math.round((goal * 0.3) / 4)} color={C.ok} />
           <Bar label="Carbs" v={tot.c} goal={Math.round((goal * 0.4) / 4)} color={C.warn} />
@@ -313,9 +376,22 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           </View>
         );
       })}
+      <Text style={s.sec}>EXERCISE{burned ? ` · ${Math.round(burned)} CAL BURNED` : ''}</Text>
+      {exDay.map((e) => (
+        <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.body}>{e.name} · {e.minutes} min</Text>
+            <Text style={[s.mut, { color: C.ok }]}>−{e.kcal} cal</Text>
+          </View>
+          <Pressable onPress={() => st.deleteExercise(e.id)} style={{ padding: 8 }} accessibilityLabel={'Remove ' + e.name}><Icon name="close" size={16} color={C.mut} /></Pressable>
+        </View>
+      ))}
+      <Btn title="+ Log exercise" onPress={() => setExOpen(true)} style={{ marginTop: 2, marginBottom: 6 }} />
+
       <DataKeyRow />
-      <Text style={[s.mut, { marginTop: 10 }]}>Your food log is private — only you can see it. Search uses Open Food Facts (US), plus USDA FoodData Central when a key is added.</Text>
+      <Text style={[s.mut, { marginTop: 10 }]}>Your food log is private — only you can see it. Search uses Open Food Facts (US), plus USDA FoodData Central when a key is added. Exercise calories are estimates based on your weight.</Text>
       <AddFood visible={adding} day={day} onClose={() => setAdding(false)} />
+      <LogExercise visible={exOpen} day={day} onClose={() => setExOpen(false)} />
     </Screen>
   );
 }

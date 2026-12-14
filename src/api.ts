@@ -233,6 +233,13 @@ export function subscribeWeights(uid: string, onRows: Listener) {
   return onSnapshot(query(collection(db, 'users', uid, 'weights'), orderBy('at', 'desc'), limit(500)), (s) => onRows(toMap(s.docs)), () => {});
 }
 
+/* ---------- personal exercise log (private to you) ---------- */
+export const putExercise = <T extends { id: string }>(uid: string, o: T) => setDoc(doc(db, 'users', uid, 'exercise', o.id), clean(o));
+export const delExercise = (uid: string, id: string) => deleteDoc(doc(db, 'users', uid, 'exercise', id));
+export function subscribeExercise(uid: string, sinceDay: string, onRows: Listener) {
+  return onSnapshot(query(collection(db, 'users', uid, 'exercise'), where('day', '>=', sinceDay)), (s) => onRows(toMap(s.docs)), () => {});
+}
+
 export type FoodHit = { name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number; gramsPerServing: number | null; barcode: string | null; brand: string | null };
 
 function toBase(p: any, barcode: string | null): FoodHit | null {

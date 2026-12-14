@@ -223,6 +223,16 @@ export const GENERIC: FoodBase[] = [
   { name: 'Chicken noodle soup', per: '100g', cal: 36, p: 2, c: 4, f: 1 },
   { name: 'PB&J sandwich', per: 'serving', cal: 378, p: 12, c: 48, f: 16, gramsPerServing: 130 },
   { name: 'Grilled cheese sandwich', per: 'serving', cal: 400, p: 13, c: 33, f: 24, gramsPerServing: 120 },
+  // Chorizo & Mexican plates
+  { name: 'Chorizo, pork, cooked', per: '100g', cal: 455, p: 24, c: 2, f: 38 },
+  { name: 'Soy chorizo (soyrizo), cooked', per: '100g', cal: 232, p: 14, c: 11, f: 14 },
+  { name: 'Chorizo con huevo', per: '100g', cal: 215, p: 13, c: 2, f: 17 },
+  { name: 'Chorizo con papas', per: '100g', cal: 180, p: 7, c: 13, f: 11 },
+  { name: 'Chorizo & egg breakfast burrito', per: 'serving', cal: 480, p: 20, c: 40, f: 27, gramsPerServing: 230 },
+  { name: 'Chilaquiles with eggs', per: '100g', cal: 175, p: 7, c: 15, f: 10 },
+  { name: 'Carne asada, cooked', per: '100g', cal: 220, p: 27, c: 2, f: 11 },
+  { name: 'Al pastor, cooked', per: '100g', cal: 230, p: 20, c: 4, f: 15 },
+  { name: 'Carnitas, cooked', per: '100g', cal: 230, p: 23, c: 1, f: 15 },
   // More drinks
   { name: 'Lemonade', per: 'serving', cal: 99, p: 0.2, c: 26, f: 0, gramsPerServing: 248 },
   { name: 'Sweet iced tea', per: 'serving', cal: 90, p: 0, c: 23, f: 0, gramsPerServing: 355 },

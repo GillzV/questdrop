@@ -65,13 +65,15 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
       ? Math.max(0, Math.min(100, ((startLb - currentLb) / (startLb - goalLb)) * 100))
       : null;
 
-  // BMI / BMR need height (and birth year + sex for BMR).
+  // BMI / BMR need height (and birth year + sex for BMR). Use the latest weigh-in,
+  // or fall back to the starting weight so they work right after you fill Setup.
+  const calcLb = currentLb ?? startLb;
   const inches = p?.heightIn ?? null;
-  const bmi = currentLb != null && inches ? (703 * currentLb) / (inches * inches) : null;
+  const bmi = calcLb != null && inches ? (703 * calcLb) / (inches * inches) : null;
   const age = p?.birthYear ? new Date().getFullYear() - p.birthYear : null;
   let bmr: number | null = null;
-  if (currentLb != null && inches && age && p?.sex) {
-    const kg = currentLb / LB_PER_KG;
+  if (calcLb != null && inches && age && p?.sex) {
+    const kg = calcLb / LB_PER_KG;
     const cm = inches * 2.54;
     bmr = 10 * kg + 6.25 * cm - 5 * age + (p.sex === 'm' ? 5 : -161);
   }
@@ -156,20 +158,31 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
       ) : null}
 
       {/* ---- estimated BMI / BMR ---- */}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <MetricCard
-          title="Estimated BMI"
-          value={bmi != null ? fmt(bmi, 1) : '—'}
-          sub={bmi != null ? bmiCategory(bmi)[0] : 'Add your height in Setup'}
-          color={bmi != null ? bmiCategory(bmi)[1] : C.mut}
-        />
-        <MetricCard
-          title="Estimated BMR"
-          value={bmr != null ? `${Math.round(bmr)}` : '—'}
-          sub={bmr != null ? 'cal/day at rest' : 'Needs height, year, sex'}
-          color={C.pink}
-        />
-      </View>
+      {(() => {
+        const need: string[] = [];
+        if (calcLb == null) need.push('weight');
+        if (!inches) need.push('height');
+        const needBmr = [...need];
+        if (!age) needBmr.push('birth year');
+        if (!p?.sex) needBmr.push('sex');
+        const miss = (arr: string[]) => `Add ${arr.join(', ')} in Setup`;
+        return (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <MetricCard
+              title="Estimated BMI"
+              value={bmi != null ? fmt(bmi, 1) : '—'}
+              sub={bmi != null ? bmiCategory(bmi)[0] : miss(need)}
+              color={bmi != null ? bmiCategory(bmi)[1] : C.mut}
+            />
+            <MetricCard
+              title="Estimated BMR"
+              value={bmr != null ? `${Math.round(bmr)}` : '—'}
+              sub={bmr != null ? 'cal/day at rest' : miss(needBmr)}
+              color={C.pink}
+            />
+          </View>
+        );
+      })()}
       {maintain != null ? (
         <Card>
           <Text style={s.body}>

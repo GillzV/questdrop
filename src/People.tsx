@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { Marker } from '@maplibre/maplibre-react-native';
 import { Avatar, Btn, Sheet, s } from './ui';
@@ -9,6 +9,59 @@ import type { Member } from './types';
 
 export type Person = { id: string; m: Member; lat: number; lng: number; at: number; mph: number; battery: number | null; driving: boolean };
 export type Cluster = { lat: number; lng: number; people: Person[] };
+
+/** Life360-style smoothing: glides each person's dot from its old spot to the new
+ *  one over the gap between updates, so it moves continuously instead of jumping. */
+type Tween = { fromLat: number; fromLng: number; toLat: number; toLng: number; start: number; dur: number; key: string; lastAt: number };
+export function useSmoothedPeople(people: Person[]): Person[] {
+  const anim = useRef<Map<string, Tween>>(new Map());
+  const raf = useRef<number | null>(null);
+  const lastTick = useRef(0);
+  const [, tick] = useReducer((x) => x + 1, 0);
+
+  const curPos = (a: Tween, now: number) => {
+    const prog = a.dur > 0 ? Math.min(1, (now - a.start) / a.dur) : 1;
+    return { lat: a.fromLat + (a.toLat - a.fromLat) * prog, lng: a.fromLng + (a.toLng - a.fromLng) * prog };
+  };
+
+  useEffect(() => {
+    const now = Date.now();
+    const m = anim.current;
+    const ids = new Set<string>();
+    for (const p of people) {
+      ids.add(p.id);
+      const key = `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+      const cur = m.get(p.id);
+      if (!cur) { m.set(p.id, { fromLat: p.lat, fromLng: p.lng, toLat: p.lat, toLng: p.lng, start: now, dur: 0, key, lastAt: now }); }
+      else if (cur.key !== key) {
+        const { lat, lng } = curPos(cur, now);
+        const gap = Math.min(9000, Math.max(1200, now - cur.lastAt)); // glide over the real update gap
+        m.set(p.id, { fromLat: lat, fromLng: lng, toLat: p.lat, toLng: p.lng, start: now, dur: gap, key, lastAt: now });
+      }
+    }
+    for (const id of [...m.keys()]) if (!ids.has(id)) m.delete(id);
+
+    if (raf.current == null) {
+      const step = () => {
+        const now2 = Date.now();
+        let active = false;
+        anim.current.forEach((a) => { if (a.dur > 0 && now2 - a.start < a.dur) active = true; });
+        if (now2 - lastTick.current >= 55) { lastTick.current = now2; tick(); } // ~18fps re-render, smooth enough
+        raf.current = active ? requestAnimationFrame(step) : null;
+      };
+      raf.current = requestAnimationFrame(step);
+    }
+  }, [people]);
+
+  useEffect(() => () => { if (raf.current != null) cancelAnimationFrame(raf.current); }, []);
+
+  const now = Date.now();
+  return people.map((p) => {
+    const a = anim.current.get(p.id);
+    if (!a || a.dur === 0) return p;
+    return { ...p, ...curPos(a, now) };
+  });
+}
 
 /** Groups people who would overlap on screen at this zoom level (like Life360). */
 export function clusterPeople(people: Person[], zoom: number, px = 56): Cluster[] {

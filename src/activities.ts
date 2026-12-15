@@ -45,6 +45,11 @@ export const minutesFor = (met: number, targetKcal: number, weightLb: number) =>
   return perMin > 0 ? Math.round(targetKcal / perMin) : 0;
 };
 
+// Calories burned from steps, scaled by bodyweight (net walking burn ≈ 0.00043 kcal
+// per step per kg). ~10k steps at 180 lb ≈ 350 cal.
+export const stepsBurnKcal = (steps: number, weightLb: number) =>
+  Math.round(steps * (weightLb / LB_PER_KG) * 0.00043);
+
 export const searchActivities = (q: string) => {
   const f = q.trim().toLowerCase();
   if (!f) return ACTIVITIES;

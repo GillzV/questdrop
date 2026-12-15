@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, Switch, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Btn, Card, Chip, Field, Label, Screen, Sheet, Stepper, s } from './ui';
@@ -8,7 +8,7 @@ import { Icon } from './Icon';
 import { today, useStore } from './store';
 import { lookupBarcode, searchFoods, FoodHit, rid } from './api';
 import { amountLabel, defaultUnit, FoodBase, scale, searchGeneric, unitsFor } from './foods';
-import { burnKcal, minutesFor, searchActivities } from './activities';
+import { burnKcal, minutesFor, searchActivities, stepsBurnKcal } from './activities';
 import { healthAvailable, syncTodaySteps } from './health';
 import type { FoodEntry, SavedFood } from './types';
 
@@ -65,7 +65,7 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
   );
 }
 
-function StepsRow({ day }: { day: string }) {
+function StepsRow({ day, burn }: { day: string; burn: number }) {
   const st = useStore();
   const rec = (st.steps as any)[day];
   const current = rec?.count ?? null;
@@ -77,16 +77,26 @@ function StepsRow({ day }: { day: string }) {
   const save = () => { const n = parseInt(v.replace(/[^0-9]/g, ''), 10); st.setSteps(day, isNaN(n) ? 0 : n); setEditing(false); };
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const isToday = day === `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const sync = async () => {
-    setSyncing(true); setMsg(null);
+
+  const doSync = async (manual: boolean) => {
+    if (manual) { setSyncing(true); setMsg(null); }
     const r = await syncTodaySteps();
-    setSyncing(false);
-    if (r.ok) { st.setSteps(day, r.steps || 0, 'health_connect'); setMsg(null); }
-    else setMsg(r.reason || 'Could not sync.');
+    if (manual) setSyncing(false);
+    if (r.ok) { if ((r.steps || 0) >= (current || 0)) st.setSteps(day, r.steps || 0, 'health_connect'); }
+    else if (manual) setMsg(r.reason || 'Could not sync.');
   };
+
+  // Auto-sync today's steps from Health Connect on open and whenever the app returns to foreground.
+  useEffect(() => {
+    if (!healthAvailable() || !isToday) return;
+    doSync(false);
+    const subn = AppState.addEventListener('change', (st2) => { if (st2 === 'active') doSync(false); });
+    return () => subn.remove();
+  }, [isToday]);
+
   return (
     <View style={{ marginTop: 14 }}>
-      <Text style={s.sec}>STEPS</Text>
+      <Text style={s.sec}>STEPS{burn ? ` · ${burn} CAL` : ''}</Text>
       {editing ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Field value={v} onChangeText={setV} keyboardType="number-pad" placeholder="e.g. 8000" autoFocus style={{ flex: 1 }} />
@@ -98,13 +108,13 @@ function StepsRow({ day }: { day: string }) {
             <Text style={{ fontFamily: F.cond, fontSize: 24, color: current != null ? C.ink : C.mut }}>
               {current != null ? current.toLocaleString() : 'Tap to add'}<Text style={{ fontSize: 13, color: C.mut }}>{current != null ? ' steps' : ''}</Text>
             </Text>
-            {rec?.source === 'health_connect' ? <Text style={s.mut}>from Health Connect</Text> : null}
+            <Text style={s.mut}>{rec?.source === 'health_connect' ? 'auto from Health Connect' : 'tap to edit'}{burn ? ` · ≈ ${burn} cal burned` : ''}</Text>
           </View>
           <Text style={{ color: C.pink, fontFamily: F.condB }}>{current != null ? 'Edit' : 'Add'}</Text>
         </Pressable>
       )}
       {healthAvailable() && isToday ? (
-        <Btn small title={syncing ? 'Syncing…' : '⟳ Sync from Health Connect'} onPress={sync} disabled={syncing} style={{ marginTop: 6 }} />
+        <Btn small title={syncing ? 'Syncing…' : '⟳ Sync now'} onPress={() => doSync(true)} disabled={syncing} style={{ marginTop: 6 }} />
       ) : null}
       {msg ? <Text style={[s.mut, { marginTop: 4, color: C.warn }]}>{msg}</Text> : null}
     </View>
@@ -371,8 +381,12 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const tot = entries.reduce((a, f) => ({ cal: a.cal + f.calories * mult(f), p: a.p + f.protein * mult(f), c: a.c + f.carbs * mult(f), f: a.f + f.fat * mult(f) }), { cal: 0, p: 0, c: 0, f: 0 });
   const goal = st.profile?.calorieGoal || 2000;
   const exDay = Object.values(st.exercise).filter((e) => e.day === day).sort((a, b) => a.at - b.at);
-  const burned = exDay.reduce((a, e) => a + e.kcal, 0);
-  const left = goal - tot.cal + burned; // exercise earns calories back
+  const exBurn = exDay.reduce((a, e) => a + e.kcal, 0);
+  const stepsCount = (st.steps as any)[day]?.count ?? 0;
+  const bw = Object.values(st.weights).sort((a, b) => b.at - a.at)[0]?.lb ?? st.profile?.startWeight ?? null;
+  const stepBurn = bw && stepsCount ? stepsBurnKcal(stepsCount, bw) : 0;
+  const burned = exBurn + stepBurn;
+  const left = goal - tot.cal + burned; // exercise + steps earn calories back
   const [exOpen, setExOpen] = useState(false);
   return (
     <Screen title="Food tracker" onBack={onBack}>
@@ -423,9 +437,9 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           </View>
         );
       })}
-      <StepsRow day={day} />
+      <StepsRow day={day} burn={stepBurn} />
 
-      <Text style={s.sec}>EXERCISE{burned ? ` · ${Math.round(burned)} CAL BURNED` : ''}</Text>
+      <Text style={s.sec}>EXERCISE{exBurn ? ` · ${Math.round(exBurn)} CAL BURNED` : ''}</Text>
       {exDay.map((e) => (
         <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>
           <View style={{ flex: 1 }}>

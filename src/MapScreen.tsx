@@ -21,7 +21,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { BoardsScreen } from './BoardsScreen';
 import { AlertsScreen, TrollSheet } from './AlertsScreen';
 import { rid } from './api';
-import { ClusterPin, Cluster, clusterPeople, PeopleList, PeopleStrip, Person, PersonSheet } from './People';
+import { ClusterPin, Cluster, clusterPeople, PeopleList, PeopleStrip, Person, PersonSheet, useSmoothedPeople } from './People';
 import { Poi, PoiSheet, SearchSheet } from './Poi';
 import { kindForPoi } from './kinds';
 import type { LatLng, Place, PlaceKind, Quest, Reward } from './types';
@@ -182,7 +182,8 @@ export function MapScreen() {
     const mine = st.live[st.uid || ''];
     people.unshift({ id: me.id, m: me, lat: st.myLoc.latitude, lng: st.myLoc.longitude, at: Date.now(), mph: mine?.mph || 0, battery: mine?.battery ?? null, driving: !!mine?.driving });
   }
-  const clusters = clusterPeople(people, zoom);
+  const smoothPeople = useSmoothedPeople(people);
+  const clusters = clusterPeople(smoothPeople, zoom);
   const tapCluster = (c: Cluster) => {
     markerTap.current = Date.now();
     if (mode) return;

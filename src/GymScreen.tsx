@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Btn, Card, Chip, Field, Label, Lightbox, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
@@ -9,7 +9,8 @@ import { rid } from './api';
 import { countBoard, dayStreakBoard, PRESET_EXERCISES, poundForPoundBoard, prBoard, relativeBoard, toUnit, volumeBoard, weekStreakBoard } from './boards';
 import { Leaderboard } from './Leaderboard';
 import { pickPhoto } from './photo';
-import { matchLift, strengthForSets } from './strength';
+import { est1RMForLift, matchLift, strengthForSets } from './strength';
+import { Plan, PLANS, PlanLift } from './plans';
 import type { Workout, WorkoutSet } from './types';
 
 const DRAFT = 'qd.gym.draft';
@@ -261,12 +262,84 @@ function ExercisesTab() {
   );
 }
 
+function PlanLiftRow({ lift }: { lift: PlanLift }) {
+  const st = useStore();
+  const unit = st.profile?.unit || 'lb';
+  const oneRM = est1RMForLift(lift.name, Object.values(st.workouts), st.uid!);
+  let suggest = '';
+  if (lift.pct && oneRM) {
+    const lb = oneRM * lift.pct;
+    const val = unit === 'kg' ? lb / 2.2046226218 : lb;
+    suggest = `≈ ${Math.round(val / 5) * 5} ${unit}`;
+  } else if (lift.pct) {
+    suggest = `${Math.round(lift.pct * 100)}% 1RM`; // no history yet
+  } else {
+    suggest = 'bodyweight';
+  }
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: C.line }}>
+      <Text style={[s.body, { flex: 1 }]}>{lift.name}</Text>
+      <Text style={[s.mut, { width: 92, textAlign: 'right' }]}>{lift.sets}×{lift.reps}</Text>
+      <Text style={{ width: 86, textAlign: 'right', color: C.pink, fontFamily: F.condB }}>{suggest}</Text>
+    </View>
+  );
+}
+
+function PlanCard({ plan }: { plan: Plan }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <Pressable onPress={() => setOpen(!open)}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ fontFamily: F.condB, fontSize: 20, color: C.ink, flex: 1 }}>{plan.name.toUpperCase()}</Text>
+          <Text style={{ color: C.pink, fontFamily: F.condB }}>{open ? 'HIDE' : 'VIEW'}</Text>
+        </View>
+        <Text style={[s.mut, { marginTop: 2 }]}>{plan.goal} · {plan.daysPerWeek}×/week · {plan.level}</Text>
+        <Text style={[s.body, { marginTop: 6 }]}>{plan.blurb}</Text>
+      </Pressable>
+      {open ? (
+        <View style={{ marginTop: 10 }}>
+          <Text style={s.sec}>HOW IT WORKS</Text>
+          {plan.how.map((h, i) => <Text key={i} style={[s.body, { marginBottom: 4 }]}>• {h}</Text>)}
+
+          {plan.days.map((d) => (
+            <View key={d.name} style={{ marginTop: 10 }}>
+              <Text style={{ fontFamily: F.condB, fontSize: 16, color: C.ink, marginBottom: 2 }}>{d.name.toUpperCase()}</Text>
+              {d.lifts.map((l, i) => <PlanLiftRow key={i} lift={l} />)}
+            </View>
+          ))}
+          <Text style={[s.mut, { marginTop: 6 }]}>Weights are seeded from your estimated 1RM as you log those lifts; until then you'll see the %1RM to aim for. RIR = reps in reserve (how many you leave in the tank).</Text>
+
+          <Text style={[s.sec, { marginTop: 12 }]}>THE SCIENCE</Text>
+          {plan.science.map((r, i) => (
+            <View key={i} style={{ backgroundColor: C.deep, padding: 10, marginBottom: 6 }}>
+              <Text style={{ color: C.ink, fontFamily: F.bodyB }}>{r.claim}</Text>
+              <Text style={[s.mut, { marginTop: 2 }]}>{r.detail}</Text>
+              <Pressable onPress={() => Linking.openURL(r.url)}><Text style={{ color: C.pink, marginTop: 4 }}>Read the research ›</Text></Pressable>
+            </View>
+          ))}
+          <Text style={[s.mut, { marginTop: 4 }]}>General training guidance, not medical advice. Ease into new lifts and prioritize good form.</Text>
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function PlansTab() {
+  return (
+    <>
+      <Text style={[s.mut, { marginBottom: 10 }]}>Pick a goal. Each plan shows the split, sets/reps, suggested weights from your stats, and the research behind it.</Text>
+      {PLANS.map((p) => <PlanCard key={p.id} plan={p} />)}
+    </>
+  );
+}
+
 export function GymScreen({ onBack }: { onBack: () => void }) {
-  const [tab, setTab] = useState<'log' | 'history' | 'boards' | 'ex'>('log');
+  const [tab, setTab] = useState<'log' | 'history' | 'plans' | 'boards' | 'ex'>('log');
   return (
     <Screen title="Gym tracker" onBack={onBack}>
-      <Segmented value={tab} options={[['log', 'Log'], ['history', 'History'], ['boards', 'Board'], ['ex', 'Exercises']]} onChange={setTab} />
-      {tab === 'log' ? <LogTab /> : tab === 'history' ? <HistoryTab /> : tab === 'boards' ? <GymBoards /> : <ExercisesTab />}
+      <Segmented value={tab} options={[['log', 'Log'], ['history', 'History'], ['plans', 'Plans'], ['boards', 'Board'], ['ex', 'Exercises']]} onChange={setTab} />
+      {tab === 'log' ? <LogTab /> : tab === 'history' ? <HistoryTab /> : tab === 'plans' ? <PlansTab /> : tab === 'boards' ? <GymBoards /> : <ExercisesTab />}
     </Screen>
   );
 }

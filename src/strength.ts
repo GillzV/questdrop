@@ -68,6 +68,23 @@ function levelOf(value: number, thr: number[]): string {
   return LEVELS[lvl];
 }
 
+// Best estimated 1RM (lb) for a lift across the user's recent workouts, or null.
+export function est1RMForLift(exercise: string, workouts: { by: string; unit: 'lb' | 'kg'; sets: WorkoutSet[] }[], uid: string): number | null {
+  const key = matchLift(exercise);
+  if (!key || key === 'pullup' || key === 'pushup') return null;
+  let best = 0;
+  for (const w of workouts) {
+    if (w.by !== uid) continue;
+    for (const x of w.sets) {
+      if (matchLift(x.exercise) !== key || x.reps <= 0 || x.weight <= 0) continue;
+      const lb = w.unit === 'kg' ? x.weight * LB_PER_KG : x.weight;
+      const oneRM = lb * (1 + Math.min(x.reps, 12) / 30);
+      if (oneRM > best) best = oneRM;
+    }
+  }
+  return best > 0 ? best : null;
+}
+
 export type StrengthStats = {
   level: string; metric: string;
   byWeight: number; byAge: number; byBoth: number; world: number;

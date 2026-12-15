@@ -26,6 +26,24 @@ const dateLong = (t: number) => new Date(t).toLocaleDateString(undefined, { mont
 const dateShort = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const projFmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
+// Average daily steps over the last 7 days that have data (null if none logged).
+function avgRecentSteps(stepsMap: Record<string, { day: string; count: number }>): number | null {
+  const cutoff = Date.now() - 7 * 864e5;
+  const rows = Object.values(stepsMap).filter((s) => new Date(s.day).getTime() >= cutoff && s.count > 0);
+  if (!rows.length) return null;
+  return rows.reduce((a, s) => a + s.count, 0) / rows.length;
+}
+
+// Step count → TDEE activity multiplier (NEAT only; logged workouts are netted separately).
+function stepFactor(steps: number | null): number {
+  if (steps == null) return 1.3;
+  if (steps < 5000) return 1.2;
+  if (steps < 7500) return 1.35;
+  if (steps < 10000) return 1.45;
+  if (steps < 12500) return 1.55;
+  return 1.7;
+}
+
 // Least-squares slope of weight over time → lb/week (negative = losing). Needs 2+ weigh-ins over 4+ days.
 function weeklyRate(entries: WeightEntry[]): number | null {
   if (entries.length < 2) return null;
@@ -76,7 +94,11 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
     bmr = 10 * kg + 6.25 * cm - 5 * age + (p.sex === 'm' ? 5 : -161);
   }
   // BMR is from CURRENT weight, so maintenance + targets recompute as you lose — no manual reset, less plateau.
-  const activity = p?.activity ?? 1.375; // light activity default
+  // Activity: a fixed pick, or "Auto" (profile.activity <= 0) derived from your recent step count (NEAT).
+  const avgSteps = avgRecentSteps(st.steps);
+  const activityPref = p?.activity ?? 1.375;
+  const autoActivity = activityPref <= 0;
+  const activity = autoActivity ? stepFactor(avgSteps) : activityPref;
   const maintain = bmr != null ? bmr * activity : null;
 
   // Your real pace: least-squares slope over weigh-ins → lb/week (negative = losing).
@@ -171,8 +193,9 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
       {maintain != null ? (
         <Card>
           <Text style={s.body}>
-            Maintenance now: <Text style={{ color: C.ink, fontWeight: '700' }}>~{Math.round(maintain)} cal/day</Text>. This recalculates from your
-            current weight at every weigh-in, so your targets drop as you do — that's what keeps the loss going instead of stalling. Estimates, not medical advice.
+            Maintenance now: <Text style={{ color: C.ink, fontWeight: '700' }}>~{Math.round(maintain)} cal/day</Text>
+            {autoActivity ? <Text style={s.mut}> · auto activity {avgSteps != null ? `from ~${Math.round(avgSteps).toLocaleString()} steps/day` : '(add steps to tune)'}</Text> : null}.
+            This recalculates from your current weight at every weigh-in, so your targets drop as you do — that's what keeps the loss going instead of stalling. Estimates, not medical advice.
           </Text>
         </Card>
       ) : null}
@@ -420,7 +443,7 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
       birthYear: yr != null && yr > 1900 && yr < new Date().getFullYear() ? Math.round(yr) : null,
       sex: sex || null,
       hideWeight: hide,
-      activity: parseFloat(act) || 1.375,
+      activity: act === '0' ? 0 : (parseFloat(act) || 1.375),
     });
     onClose();
   };
@@ -453,8 +476,8 @@ function SetupSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
       <Segmented value={sex || 'm'} options={[['m', 'Male'], ['f', 'Female']]} onChange={setSex} />
 
       <Label hint="sets calorie targets">Activity level</Label>
-      <Segmented value={act} options={[['1.2', 'Low'], ['1.375', 'Light'], ['1.55', 'Moderate'], ['1.725', 'High']]} onChange={setAct} />
-      <Text style={[s.mut, { marginTop: 4 }]}>Low = desk job, Light = some walking, Moderate = exercise 3-5×/wk, High = hard training or active job.</Text>
+      <Segmented value={act} options={[['0', 'Auto'], ['1.2', 'Low'], ['1.375', 'Light'], ['1.55', 'Moderate'], ['1.725', 'High']]} onChange={setAct} />
+      <Text style={[s.mut, { marginTop: 4 }]}>Auto sets this from your daily steps. Or pick: Low = desk job, Light = some walking, Moderate = active 3-5×/wk, High = very active job/training.</Text>
 
       <Pressable onPress={() => setHide((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.nav, padding: 12, marginTop: 14 }}>
         <View style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: hide ? C.bad : C.deep, justifyContent: 'center' }}>

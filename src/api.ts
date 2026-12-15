@@ -240,6 +240,12 @@ export function subscribeExercise(uid: string, sinceDay: string, onRows: Listene
   return onSnapshot(query(collection(db, 'users', uid, 'exercise'), where('day', '>=', sinceDay)), (s) => onRows(toMap(s.docs)), () => {});
 }
 
+/* ---------- daily steps (private to you) ---------- */
+export const putSteps = <T extends { id: string }>(uid: string, o: T) => setDoc(doc(db, 'users', uid, 'steps', o.id), clean(o));
+export function subscribeSteps(uid: string, sinceDay: string, onRows: Listener) {
+  return onSnapshot(query(collection(db, 'users', uid, 'steps'), where('day', '>=', sinceDay)), (s) => onRows(toMap(s.docs)), () => {});
+}
+
 export type FoodHit = { name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number; gramsPerServing: number | null; barcode: string | null; brand: string | null };
 
 function toBase(p: any, barcode: string | null): FoodHit | null {

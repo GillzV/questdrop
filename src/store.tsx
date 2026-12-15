@@ -9,7 +9,7 @@ import * as api from './api';
 import * as tracking from './tracking';
 import { uploadVideo, PickedVideo } from './photo';
 import type {
-  Alert, AlertKind, Checklist, Exercise, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, Trip, Visit, WeightEntry, Workout,
+  Alert, AlertKind, Checklist, Exercise, FoodEntry, GroupMeta, Invite, LatLng, Live, Member, Place, Profile, Quest, Reward, SavedFood, StepDay, Trip, Visit, WeightEntry, Workout,
 } from './types';
 import { kindOf } from './kinds';
 
@@ -26,6 +26,7 @@ type Store = {
   food: Map_<FoodEntry>; savedFoods: Map_<SavedFood>; groupFoods: Map_<SavedFood>;
   weights: Map_<WeightEntry>;
   exercise: Map_<Exercise>;
+  steps: Map_<StepDay>;
   myLoc: LatLng | null; tracking: boolean; seenAt: number; toast: Toast;
   showToast: (t: string) => void;
   name: (id: string | null | undefined) => string;
@@ -63,6 +64,7 @@ type Store = {
   deleteWeight: (id: string) => Promise<void>;
   addExercise: (e: Omit<Exercise, 'id' | 'at'>) => Promise<void>;
   deleteExercise: (id: string) => Promise<void>;
+  setSteps: (day: string, count: number, source?: string) => Promise<void>;
   isAdmin: boolean;
   incomingAlert: Alert | null;
   clearAlert: () => void;
@@ -140,6 +142,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [groupFoods, setGroupFoods] = useState<Map_<SavedFood>>({});
   const [weights, setWeights] = useState<Map_<WeightEntry>>({});
   const [exercise, setExercise] = useState<Map_<Exercise>>({});
+  const [steps, setSteps] = useState<Map_<StepDay>>({});
   const [myLoc, setMyLoc] = useState<LatLng | null>(null);
   const [isTracking, setIsTracking] = useState(false);
   const [incomingAlert, setIncomingAlert] = useState<Alert | null>(null);
@@ -235,6 +238,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return api.subscribeExercise(uid, today(since), (rows) => setExercise(rows as Map_<Exercise>));
   }, [uid]);
 
+  // Daily steps (private).
+  useEffect(() => {
+    if (!uid) { setSteps({}); return; }
+    const since = new Date(); since.setDate(since.getDate() - 30);
+    return api.subscribeSteps(uid, today(since), (rows) => setSteps(rows as Map_<StepDay>));
+  }, [uid]);
+
   // GPS while the app is open (for distances).
   useEffect(() => {
     let sub: Location.LocationSubscription | null = null;
@@ -317,7 +327,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }), [uid]);
 
   const value: Store = useMemo(() => ({
-    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods, weights, exercise,
+    ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods, weights, exercise, steps,
     myLoc, tracking: isTracking, seenAt, toast, showToast, name,
 
     async saveProfile(p) {
@@ -499,6 +509,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       await api.putExercise(uid, { id: String(Date.now()), at: Date.now(), ...e }).catch(fail);
     },
     async deleteExercise(id) { if (uid) await api.delExercise(uid, id).catch(fail); },
+    async setSteps(day, count, source = 'manual') {
+      if (!uid) return;
+      await api.putSteps(uid, { id: day, day, count: Math.max(0, Math.round(count)), source, at: Date.now() }).catch(fail);
+    },
     async saveGroupFood(b) { if (code) await api.put(code, 'foods', { ...b, by: uid! }).catch(fail); },
     async deleteGroupFood(id) { if (code) await api.del(code, 'foods', id).catch(fail); },
 
@@ -571,7 +585,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const p: Place = { id: api.rid(), name: nm, kind, latitude: lat, longitude: lng, border: null, rooms: [], members: [], createdBy: uid!, created: Date.now() };
       await api.put(code, 'places', p).catch(fail);
     },
-  }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods, weights, exercise,
+  }), [ready, error, uid, profile, code, meta, members, quests, rewards, places, lists, workouts, trips, visits, live, food, savedFoods, groupFoods, weights, exercise, steps,
     myLoc, isTracking, incomingAlert, isAdmin, seenAt, toast, showToast, name, fail, pausedUntil, newMember, rememberGroup, startGroup, stopGroup, tokensFor, everyoneElse, saveProfileRaw]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

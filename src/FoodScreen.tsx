@@ -64,6 +64,33 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
   );
 }
 
+function StepsRow({ day }: { day: string }) {
+  const st = useStore();
+  const current = (st.steps as any)[day]?.count ?? null;
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState('');
+  useEffect(() => { if (editing) setV(current != null ? String(current) : ''); }, [editing]);
+  const save = () => { const n = parseInt(v.replace(/[^0-9]/g, ''), 10); st.setSteps(day, isNaN(n) ? 0 : n); setEditing(false); };
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Text style={s.sec}>STEPS</Text>
+      {editing ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Field value={v} onChangeText={setV} keyboardType="number-pad" placeholder="e.g. 8000" autoFocus style={{ flex: 1 }} />
+          <Btn title="Save" kind="pink" onPress={save} />
+        </View>
+      ) : (
+        <Pressable onPress={() => setEditing(true)} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 12 }}>
+          <Text style={{ fontFamily: F.cond, fontSize: 24, color: current != null ? C.ink : C.mut, flex: 1 }}>
+            {current != null ? current.toLocaleString() : 'Tap to add'}<Text style={{ fontSize: 13, color: C.mut }}>{current != null ? ' steps' : ''}</Text>
+          </Text>
+          <Text style={{ color: C.pink, fontFamily: F.condB }}>{current != null ? 'Edit' : 'Add'}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 function LogExercise({ visible, day, onClose }: { visible: boolean; day: string; onClose: () => void }) {
   const st = useStore();
   const [q, setQ] = useState('');
@@ -376,6 +403,8 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           </View>
         );
       })}
+      <StepsRow day={day} />
+
       <Text style={s.sec}>EXERCISE{burned ? ` · ${Math.round(burned)} CAL BURNED` : ''}</Text>
       {exDay.map((e) => (
         <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>

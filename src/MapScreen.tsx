@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Map, MapRef, Camera, CameraRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -103,6 +103,21 @@ export function MapScreen() {
 
   const fly = (p: LatLng, zoom = 15.5) => cam.current?.flyTo({ center: ll(p), zoom, duration: 600 });
   const closeAll = () => { setTab(null); setCard(null); setPlaceOpen(null); setHub(null); };
+
+  // Android back button: step back one layer instead of closing the app.
+  // (Open dialogs/sheets are Modals and close themselves via onRequestClose first.)
+  useEffect(() => {
+    const onBack = () => {
+      if (hub) { setHub(null); setHistoryWho(null); return true; }
+      if (placeOpen) { setPlaceOpen(null); return true; }
+      if (card) { setCard(null); return true; }
+      if (mode) { setMode(null); setDraft([]); setNewPlace(null); setPending(null); return true; }
+      if (tab) { setTab(null); return true; }
+      return false; // on the map itself, let Android background the app as usual
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
+    return () => sub.remove();
+  }, [hub, placeOpen, card, mode, tab]);
 
   /** Store/business under the finger, if any. */
   const poiAt = async (pt: [number, number]): Promise<Poi | null> => {

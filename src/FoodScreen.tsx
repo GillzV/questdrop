@@ -80,10 +80,10 @@ function StepsRow({ day, burn }: { day: string; burn: number }) {
 
   const doSync = async (manual: boolean) => {
     if (manual) { setSyncing(true); setMsg(null); }
-    const r = await syncTodaySteps();
+    const r = await syncTodaySteps(manual); // auto-sync never prompts for permission
     if (manual) setSyncing(false);
-    if (r.ok) { if ((r.steps || 0) >= (current || 0)) st.setSteps(day, r.steps || 0, 'health_connect'); }
-    else if (manual) setMsg(r.reason || 'Could not sync.');
+    if (r.ok) { const v = r.steps || 0; if (manual || v > (current || 0)) st.setSteps(day, v, 'health_connect'); }
+    else if (manual && r.reason !== 'not_granted') setMsg(r.reason || 'Could not sync.');
   };
 
   // Auto-sync today's steps from Health Connect on open and whenever the app returns to foreground.

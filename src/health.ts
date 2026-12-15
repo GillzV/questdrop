@@ -14,36 +14,54 @@ const dayBounds = () => {
 
 export const healthAvailable = () => Platform.OS === 'android' && !!HC;
 
+async function stepsGranted(): Promise<boolean> {
+  try {
+    const g = await HC.getGrantedPermissions();
+    return Array.isArray(g) && g.some((p: any) => p?.recordType === 'Steps' && p?.accessType === 'read');
+  } catch { return false; }
+}
+
 // Pull today's step total from Health Connect (Samsung Health, Fitbit, Google Fit,
-// watches all feed into it). Requests permission the first time.
-export async function syncTodaySteps(): Promise<StepSync> {
+// watches all feed into it). Pass request=false for silent auto-sync: it only reads
+// if permission is already granted and never pops a dialog (safe to call on screen open).
+export async function syncTodaySteps(request = true): Promise<StepSync> {
   if (Platform.OS !== 'android') return { ok: false, reason: 'Step sync works on Android via Health Connect.' };
   if (!HC) return { ok: false, reason: 'Rebuild the app to enable Health Connect sync.' };
   try {
     const status = await HC.getSdkStatus?.();
-    // 3 = SDK available; 2 = provider update required; 1 = not installed.
+    // 3 = SDK available; otherwise not installed / needs update.
     if (status != null && status !== 3) {
-      return { ok: false, reason: 'Install/enable Health Connect on your phone, then sync your steps app into it.' };
+      return { ok: false, reason: 'Install or enable Health Connect on your phone, then let your steps app sync into it.' };
     }
-    const ready = await HC.initialize();
-    if (!ready) return { ok: false, reason: 'Could not start Health Connect.' };
-    await HC.requestPermission([{ accessType: 'read', recordType: 'Steps' }]);
+    await HC.initialize();
 
-    const range = { timeRangeFilter: { operator: 'between', ...dayBounds() } };
-    // Prefer a single aggregate; fall back to summing records.
+    if (!(await stepsGranted())) {
+      if (!request) return { ok: false, reason: 'not_granted' }; // silent: don't prompt on auto-sync
+      await HC.requestPermission([{ accessType: 'read', recordType: 'Steps' }]);
+      if (!(await stepsGranted())) return { ok: false, reason: 'Steps permission wasn’t granted in Health Connect.' };
+    }
+
+    const tf = { operator: 'between', ...dayBounds() };
+    // Aggregate gives the de-duplicated total across every source for the day.
     let total: number | null = null;
     try {
-      const agg = await HC.aggregateRecord({ recordType: 'Steps', timeRangeFilter: range.timeRangeFilter });
+      const agg = await HC.aggregateRecord({ recordType: 'Steps', timeRangeFilter: tf });
       const v = agg?.COUNT_TOTAL ?? agg?.count ?? agg?.result?.COUNT_TOTAL;
       if (typeof v === 'number') total = v;
-    } catch { /* aggregate not available; sum records below */ }
+    } catch { /* fall back to reading + summing all pages */ }
     if (total == null) {
-      const res = await HC.readRecords('Steps', range);
-      const rows: any[] = res?.records ?? res?.result ?? (Array.isArray(res) ? res : []);
-      total = rows.reduce((a, r) => a + (Number(r.count) || 0), 0);
+      total = 0;
+      let pageToken: string | undefined;
+      let guard = 0;
+      do {
+        const res: any = await HC.readRecords('Steps', { timeRangeFilter: tf, pageSize: 1000, pageToken });
+        const rows: any[] = res?.records ?? res?.result ?? (Array.isArray(res) ? res : []);
+        total += rows.reduce((a, r) => a + (Number(r.count) || 0), 0);
+        pageToken = res?.pageToken;
+      } while (pageToken && ++guard < 20);
     }
     return { ok: true, steps: Math.round(total || 0) };
-  } catch (e: any) {
-    return { ok: false, reason: 'Health Connect permission was denied or unavailable.' };
+  } catch {
+    return { ok: false, reason: 'Couldn’t read from Health Connect right now.' };
   }
 }

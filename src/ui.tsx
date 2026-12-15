@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle,
+  Animated, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, COLORS, F } from './theme';
@@ -58,7 +58,7 @@ export function Sheet({ visible, onClose, eyebrow, title, lead, children, locked
   const ins = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (!locked) onClose(); }} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <Pressable style={s.backdrop} onPress={() => { if (!locked) onClose(); }} />
         <View style={[s.sheet, { paddingBottom: ins.bottom + 18 }]}>
           {!locked && (
@@ -134,7 +134,9 @@ export function Screen({ title, onBack, right, children, scroll = true }: {
         {right}
       </View>
       {scroll ? (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, paddingBottom: ins.bottom + 30 }}>{children}</ScrollView>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ padding: 14, paddingBottom: ins.bottom + 30 }}>{children}</ScrollView>
+        </KeyboardAvoidingView>
       ) : <View style={{ flex: 1, paddingBottom: ins.bottom }}>{children}</View>}
     </View>
   );

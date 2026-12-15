@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quest Drop",
     "slug": "questdrop",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -25,7 +25,8 @@
         "POST_NOTIFICATIONS",
         "USE_FULL_SCREEN_INTENT",
         "VIBRATE",
-        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "android.permission.health.READ_STEPS"
       ],
       "predictiveBackGestureEnabled": false,
       "versionCode": 1,
@@ -37,6 +38,11 @@
     },
     "plugins": [
       "@maplibre/maplibre-react-native",
+      "react-native-health-connect",
+      [
+        "expo-build-properties",
+        { "android": { "minSdkVersion": 26 } }
+      ],
       [
         "expo-location",
         {

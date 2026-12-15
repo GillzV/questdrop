@@ -9,6 +9,7 @@ import { today, useStore } from './store';
 import { lookupBarcode, searchFoods, FoodHit, rid } from './api';
 import { amountLabel, defaultUnit, FoodBase, scale, searchGeneric, unitsFor } from './foods';
 import { burnKcal, minutesFor, searchActivities } from './activities';
+import { healthAvailable, syncTodaySteps } from './health';
 import type { FoodEntry, SavedFood } from './types';
 
 const MEALS: [FoodEntry['meal'], string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
@@ -66,11 +67,23 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
 
 function StepsRow({ day }: { day: string }) {
   const st = useStore();
-  const current = (st.steps as any)[day]?.count ?? null;
+  const rec = (st.steps as any)[day];
+  const current = rec?.count ?? null;
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => { if (editing) setV(current != null ? String(current) : ''); }, [editing]);
   const save = () => { const n = parseInt(v.replace(/[^0-9]/g, ''), 10); st.setSteps(day, isNaN(n) ? 0 : n); setEditing(false); };
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const isToday = day === `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const sync = async () => {
+    setSyncing(true); setMsg(null);
+    const r = await syncTodaySteps();
+    setSyncing(false);
+    if (r.ok) { st.setSteps(day, r.steps || 0, 'health_connect'); setMsg(null); }
+    else setMsg(r.reason || 'Could not sync.');
+  };
   return (
     <View style={{ marginTop: 14 }}>
       <Text style={s.sec}>STEPS</Text>
@@ -81,12 +94,19 @@ function StepsRow({ day }: { day: string }) {
         </View>
       ) : (
         <Pressable onPress={() => setEditing(true)} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 12 }}>
-          <Text style={{ fontFamily: F.cond, fontSize: 24, color: current != null ? C.ink : C.mut, flex: 1 }}>
-            {current != null ? current.toLocaleString() : 'Tap to add'}<Text style={{ fontSize: 13, color: C.mut }}>{current != null ? ' steps' : ''}</Text>
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: F.cond, fontSize: 24, color: current != null ? C.ink : C.mut }}>
+              {current != null ? current.toLocaleString() : 'Tap to add'}<Text style={{ fontSize: 13, color: C.mut }}>{current != null ? ' steps' : ''}</Text>
+            </Text>
+            {rec?.source === 'health_connect' ? <Text style={s.mut}>from Health Connect</Text> : null}
+          </View>
           <Text style={{ color: C.pink, fontFamily: F.condB }}>{current != null ? 'Edit' : 'Add'}</Text>
         </Pressable>
       )}
+      {healthAvailable() && isToday ? (
+        <Btn small title={syncing ? 'Syncing…' : '⟳ Sync from Health Connect'} onPress={sync} disabled={syncing} style={{ marginTop: 6 }} />
+      ) : null}
+      {msg ? <Text style={[s.mut, { marginTop: 4, color: C.warn }]}>{msg}</Text> : null}
     </View>
   );
 }

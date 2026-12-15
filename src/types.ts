@@ -118,7 +118,7 @@ export type ChecklistItem = { id: string; text: string; done: boolean; by: strin
 export type Checklist = { id: string; title: string; items: ChecklistItem[]; private: boolean; createdBy: string; created: number };
 
 export type WorkoutSet = { exercise: string; weight: number; reps: number };
-export type Workout = { id: string; by: string; at: number; unit: 'lb' | 'kg'; sets: WorkoutSet[]; note: string };
+export type Workout = { id: string; by: string; at: number; unit: 'lb' | 'kg'; sets: WorkoutSet[]; note: string; img?: string; video?: string | null; pr?: boolean };
 
 export type FoodEntry = {
   id: string;

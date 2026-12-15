@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
+import { Btn, Card, Chip, Field, Label, Lightbox, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
 import { fmtDay, fmtTime, useStore } from './store';
 import { rid } from './api';
 import { countBoard, dayStreakBoard, PRESET_EXERCISES, poundForPoundBoard, prBoard, relativeBoard, toUnit, volumeBoard, weekStreakBoard } from './boards';
 import { Leaderboard } from './Leaderboard';
+import { VideoProof } from './QuestCard';
+import { pickPhoto, pickVideo, PickedVideo } from './photo';
 import type { Workout, WorkoutSet } from './types';
 
 const DRAFT = 'qd.gym.draft';
@@ -48,6 +50,11 @@ function LogTab() {
   const [note, setNote] = useState('');
   const [pick, setPick] = useState(false);
   const [started, setStarted] = useState<number | null>(null);
+  const [img, setImg] = useState('');
+  const [video, setVideo] = useState<PickedVideo | null>(null);
+  const [pr, setPr] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   useEffect(() => {
     AsyncStorage.getItem(DRAFT).then((v) => { if (v) { const d = JSON.parse(v); setSets(d.sets || []); setNote(d.note || ''); setStarted(d.started || null); } }).catch(() => {});
   }, []);
@@ -95,12 +102,32 @@ function LogTab() {
       {sets.length ? (
         <>
           <Field value={note} onChangeText={setNote} placeholder="Note (optional) — e.g. push day, felt strong" maxLength={120} />
+
           <View style={[s.row, { marginTop: 10 }]}>
-            <Btn title="Finish & save workout" kind="pink" style={{ flex: 1 }} onPress={async () => {
-              const w: Workout = { id: rid(), by: st.uid!, at: started || Date.now(), unit, sets: sets.filter((x) => x.reps > 0), note: note.trim() };
-              await st.saveWorkout(w); setSets([]); setNote(''); setStarted(null); st.showToast('Workout saved 💪');
+            <Chip label={pr ? '🏆 PR attempt' : 'Mark as PR'} on={pr} onPress={() => setPr(!pr)} />
+          </View>
+          <Label hint="proof — optional">Video / photo</Label>
+          <View style={s.row}>
+            <Btn small title="Record" style={{ flex: 1 }} onPress={async () => { setErr(''); try { const v = await pickVideo(true); if (v) { setVideo(v); setImg(''); } } catch (e) { setErr((e as Error).message); } }} />
+            <Btn small title="Pick video" style={{ flex: 1 }} onPress={async () => { setErr(''); try { const v = await pickVideo(false); if (v) { setVideo(v); setImg(''); } } catch (e) { setErr((e as Error).message); } }} />
+            <Btn small title="Photo" style={{ flex: 1 }} onPress={async () => { const p = await pickPhoto(true); if (p) { setImg(p); setVideo(null); } }} />
+          </View>
+          {video ? <Text style={[s.body, { marginTop: 8, color: C.ok }]}>🎬 Video ready · {video.mb.toFixed(1)} MB{video.seconds ? ` · ${video.seconds}s` : ''}</Text> : null}
+          {img ? <Image source={{ uri: img }} style={{ width: '100%', height: 180, marginTop: 8 }} resizeMode="cover" /> : null}
+          {err ? <Text style={s.err}>{err}</Text> : null}
+
+          <View style={[s.row, { marginTop: 10 }]}>
+            <Btn title={busy ? (video ? 'Uploading…' : 'Saving…') : 'Finish & save workout'} kind="pink" disabled={busy} style={{ flex: 1 }} onPress={async () => {
+              setBusy(true); setErr('');
+              const w: Workout = { id: rid(), by: st.uid!, at: started || Date.now(), unit, sets: sets.filter((x) => x.reps > 0), note: note.trim(), ...(img ? { img } : {}), ...(pr ? { pr: true } : {}) };
+              try {
+                await st.saveWorkout(w, video);
+                setSets([]); setNote(''); setStarted(null); setImg(''); setVideo(null); setPr(false);
+                st.showToast(pr ? 'PR logged 🏆' : 'Workout saved 💪');
+              } catch { setErr('Upload failed — check your connection and try again.'); }
+              setBusy(false);
             }} />
-            <Btn kind="bad" title="Discard" onPress={() => { setSets([]); setNote(''); setStarted(null); }} />
+            <Btn kind="bad" title="Discard" disabled={busy} onPress={() => { setSets([]); setNote(''); setStarted(null); setImg(''); setVideo(null); setPr(false); }} />
           </View>
         </>
       ) : null}
@@ -113,6 +140,7 @@ function HistoryTab() {
   const st = useStore();
   const [who, setWho] = useState<'me' | 'all'>('me');
   const [sure, setSure] = useState<string | null>(null);
+  const [viewImg, setViewImg] = useState<string | null>(null);
   const ws = Object.values(st.workouts).filter((w) => who === 'all' || w.by === st.uid).sort((a, b) => b.at - a.at);
   return (
     <>
@@ -123,17 +151,20 @@ function HistoryTab() {
         const vol = w.sets.reduce((a, x) => a + x.weight * x.reps, 0);
         return (
           <Card key={w.id}>
-            <Text style={{ fontFamily: F.condB, fontSize: 18, color: C.ink }}>{fmtDay(w.at).toUpperCase()} · {st.name(w.by).toUpperCase()}</Text>
+            <Text style={{ fontFamily: F.condB, fontSize: 18, color: C.ink }}>{w.pr ? '🏆 ' : ''}{fmtDay(w.at).toUpperCase()} · {st.name(w.by).toUpperCase()}{w.pr ? ' · PR' : ''}</Text>
             <Text style={s.mut}>{w.sets.length} sets · {Math.round(vol).toLocaleString()} {w.unit}{w.note ? ' · ' + w.note : ''}</Text>
             {ex.map((e) => {
               const xs = w.sets.filter((x) => x.exercise === e);
               return <Text key={e} style={[s.body, { fontSize: 15, marginTop: 3 }]}>{e}: <Text style={s.mut}>{xs.map((x) => `${x.weight}×${x.reps}`).join(', ')}</Text></Text>;
             })}
+            {w.img ? <Pressable onPress={() => setViewImg(w.img!)} style={{ marginTop: 8 }}><Image source={{ uri: w.img }} style={{ width: '100%', height: 200 }} resizeMode="cover" /></Pressable> : null}
+            {w.video ? <View style={{ marginTop: 8 }}><VideoProof id={w.video} /></View> : null}
             {w.by === st.uid ? <Btn small kind="bad" style={{ marginTop: 8, alignSelf: 'flex-start' }} title={sure === w.id ? 'Tap again' : 'Delete'}
               onPress={() => { if (sure !== w.id) { setSure(w.id); return; } st.deleteWorkout(w.id); }} /> : null}
           </Card>
         );
       })}
+      <Lightbox uri={viewImg} onClose={() => setViewImg(null)} />
     </>
   );
 }

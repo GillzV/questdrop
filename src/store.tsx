@@ -53,7 +53,7 @@ type Store = {
   joinPlace: (id: string, join: boolean) => Promise<void>;
   saveList: (l: Checklist) => Promise<void>;
   deleteList: (id: string) => Promise<void>;
-  saveWorkout: (w: Workout) => Promise<void>;
+  saveWorkout: (w: Workout, video?: PickedVideo | null) => Promise<void>;
   deleteWorkout: (id: string) => Promise<void>;
   addFood: (f: FoodEntry, savedBase?: SavedFood | null) => Promise<void>;
   saveGroupFood: (b: SavedFood) => Promise<void>;
@@ -479,8 +479,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async saveList(l) { if (code) await api.put(code, 'lists', l).catch(fail); },
     async deleteList(id) { if (code) await api.del(code, 'lists', id).catch(fail); },
 
-    async saveWorkout(w) { if (code) await api.put(code, 'workouts', w).catch(fail); },
-    async deleteWorkout(id) { if (code) await api.del(code, 'workouts', id).catch(fail); },
+    async saveWorkout(w, video) {
+      if (!code) return;
+      let vid = w.video ?? null;
+      if (video) vid = await uploadVideo(code, video, uid!);
+      await api.put(code, 'workouts', { ...w, video: vid }).catch(fail);
+    },
+    async deleteWorkout(id) {
+      if (!code) return;
+      const vid = workouts[id]?.video;
+      if (vid) api.deleteMedia(code, vid).catch(() => {});
+      await api.del(code, 'workouts', id).catch(fail);
+    },
 
     async addFood(f, savedBase) {
       await api.putFood(uid!, 'food', f).catch(fail);

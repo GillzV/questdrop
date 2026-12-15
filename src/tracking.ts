@@ -1,7 +1,7 @@
 /**
  * Life360-style background tracking.
  * Runs as an Android foreground service (a small ongoing notification) so it keeps working with the app closed.
- * - Shares your live location with your active group about once a minute (every ~20 s while driving).
+ * - Shares your live location with your active group in near real time (every ~6 s while driving, ~15 s walking, ~60 s still).
  * - Detects drives automatically: starts above 12 mph, ends after 4 minutes without moving.
  * - Logs places you stay at for 5+ minutes (matched to your Places when inside their border).
  */
@@ -143,7 +143,8 @@ async function handle(locs: Location.LocationObject[]) {
     }
 
     /* ---- live location ---- */
-    const every = st.trip ? 20000 : 60000;
+    // Push the live dot often while moving so others see it travel in real time.
+    const every = st.trip ? 6000 : (pt.mph >= 2 ? 15000 : 60000);
     if (t - st.lastLiveAt >= every) {
       st.lastLiveAt = t;
       let battery: number | null = null;
@@ -197,9 +198,11 @@ export async function startTracking(cfg: Cfg): Promise<string | null> {
   if (await isTracking()) return null;
   await Location.startLocationUpdatesAsync(TASK, {
     accuracy: Location.Accuracy.High,
-    distanceInterval: 25,
-    timeInterval: 10000,
-    deferredUpdatesInterval: 20000,
+    distanceInterval: 8,
+    timeInterval: 5000,
+    // No deferredUpdatesInterval: deferring lets Android batch fixes and deliver
+    // them in bursts after the fact, which is why the dot "jumped" after a drive
+    // instead of moving live. Omitting it keeps updates flowing in near real time.
     pausesUpdatesAutomatically: false,
     activityType: Location.ActivityType.AutomotiveNavigation,
     showsBackgroundLocationIndicator: false,

@@ -35,7 +35,7 @@ export function useSmoothedPeople(people: Person[]): Person[] {
       if (!cur) { m.set(p.id, { fromLat: p.lat, fromLng: p.lng, toLat: p.lat, toLng: p.lng, start: now, dur: 0, key, lastAt: now }); }
       else if (cur.key !== key) {
         const { lat, lng } = curPos(cur, now);
-        const gap = Math.min(9000, Math.max(1200, now - cur.lastAt)); // glide over the real update gap
+        const gap = Math.min(16000, Math.max(1200, now - cur.lastAt)); // glide over the real update gap
         m.set(p.id, { fromLat: lat, fromLng: lng, toLat: p.lat, toLng: p.lng, start: now, dur: gap, key, lastAt: now });
       }
     }

@@ -143,8 +143,9 @@ async function handle(locs: Location.LocationObject[]) {
     }
 
     /* ---- live location ---- */
-    // Push the live dot often while moving so others see it travel in real time.
-    const every = st.trip ? 6000 : (pt.mph >= 2 ? 15000 : 60000);
+    // Push the live dot while moving so others see it travel; 15s driving balances
+    // smoothness against battery (the viewer side glides between these points).
+    const every = st.trip ? 15000 : (pt.mph >= 2 ? 15000 : 60000);
     if (t - st.lastLiveAt >= every) {
       st.lastLiveAt = t;
       let battery: number | null = null;

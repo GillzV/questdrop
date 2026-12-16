@@ -18,8 +18,10 @@ import type { FoodEntry, SavedFood } from './types';
 const MEALS: [FoodEntry['meal'], string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
 const guessMeal = (): FoodEntry['meal'] => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 21 ? 'dinner' : 'snack'; };
 const num = (t: string) => { const n = parseFloat(t.replace(',', '.')); return isNaN(n) ? 0 : n; };
-const savedToBase = (f: SavedFood): FoodBase => ({ name: f.name, per: f.per, cal: f.cal, p: f.p, c: f.c, f: f.f, gramsPerServing: f.gramsPerServing, barcode: f.barcode });
-const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode });
+const MICROS = ['fiber', 'sugar', 'sodium', 'potassium', 'calcium', 'iron', 'vitC', 'vitD'] as const;
+const pickMicros = (o: any) => { const r: any = {}; for (const k of MICROS) if (o[k] != null) r[k] = o[k]; return r; };
+const savedToBase = (f: SavedFood): FoodBase => ({ name: f.name, per: f.per, cal: f.cal, p: f.p, c: f.c, f: f.f, gramsPerServing: f.gramsPerServing, barcode: f.barcode, ...pickMicros(f) });
+const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode, ...pickMicros(h) });
 
 function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () => void; onCode: (c: string) => void }) {
   const [perm, request] = useCameraPermissions();
@@ -191,13 +193,14 @@ function ScanReview({ items, meal, day, onClose }: { items: ScannedItem[] | null
   const setAmt = (i: number, next: number) => setRows((r) => r.map((x, j) => {
     if (j !== i) return x;
     const f = x.amount > 0 ? next / x.amount : 1; // scale macros with the serving
-    return { ...x, amount: next, cal: Math.round(x.cal * f), p: Math.round(x.p * f), c: Math.round(x.c * f), f: Math.round(x.f * f) };
+    const sc = (v: number | undefined) => (v != null ? Math.round(v * f) : undefined);
+    return { ...x, amount: next, cal: Math.round(x.cal * f), p: Math.round(x.p * f), c: Math.round(x.c * f), f: Math.round(x.f * f), fiber: sc(x.fiber), sugar: sc(x.sugar), sodium: sc(x.sodium) };
   }));
   const setField = (i: number, k: keyof ScannedItem, v: any) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
 
   const addAll = async () => {
     for (const x of rows) {
-      const e: FoodEntry = { id: rid(), day, meal, name: x.name, calories: x.cal, protein: x.p, carbs: x.c, fat: x.f, servings: 1, amount: x.amount, unit: x.unit, barcode: null, at: Date.now() };
+      const e: FoodEntry = { id: rid(), day, meal, name: x.name, calories: x.cal, protein: x.p, carbs: x.c, fat: x.f, servings: 1, amount: x.amount, unit: x.unit, barcode: null, at: Date.now(), ...pickMicros(x) };
       await st.addFood(e, null);
     }
     st.showToast(`Added ${rows.length} item${rows.length === 1 ? '' : 's'}`);
@@ -292,7 +295,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
   const [unit, setUnit] = useState('serving');
   const [save, setSave] = useState(true);
   const [shareGroup, setShareGroup] = useState(false);
-  const [manual, setManual] = useState<{ cal: string; p: string; c: string; f: string }>({ cal: '', p: '', c: '', f: '' });
+  const [manual, setManual] = useState<ManualMacros>({ cal: '', p: '', c: '', f: '', fiber: '', sugar: '', sodium: '' });
   const [scan, setScan] = useState(false);
   const [err, setErr] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -307,17 +310,23 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
     const key = st.profile?.geminiKey || process.env.EXPO_PUBLIC_GEMINI_KEY || '';
     if (!key) { setAiErr('Add a free Gemini key (below) to use AI meal scan.'); return; }
     const uri = await pickPhoto(true, 1024, 0.6);
-    if (!uri) return;
+    if (!uri) return; // cancelled the camera
     setAiBusy(true);
-    const r = await scanMeal(uri, key, st.profile?.geminiModel || 'balanced');
-    setAiBusy(false);
-    if ('error' in r) { setAiErr(r.error); return; }
-    setScanned(r.items);
+    try {
+      const r = await scanMeal(uri, key, st.profile?.geminiModel || 'balanced');
+      if ('error' in r) setAiErr(r.error);
+      else if (!r.items.length) setAiErr('No food detected — try a clearer, closer photo.');
+      else setScanned(r.items);
+    } catch {
+      setAiErr('Scan failed — try again.');
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   useEffect(() => {
     if (!visible) return;
-    setMeal(guessMeal()); setQ(''); setOnline([]); setBase(null); setAmount(1); setUnit('serving'); setSave(true); setShareGroup(false); setManual({ cal: '', p: '', c: '', f: '' }); setErr('');
+    setMeal(guessMeal()); setQ(''); setOnline([]); setBase(null); setAmount(1); setUnit('serving'); setSave(true); setShareGroup(false); setManual({ cal: '', p: '', c: '', f: '', fiber: '', sugar: '', sodium: '' }); setErr('');
   }, [visible]);
 
   // Debounced online database search while typing.
@@ -354,12 +363,13 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
     if (!b) {
       if (!q.trim()) { setErr('Search for a food, scan it, or type a name.'); return; }
       if (!num(manual.cal)) { setErr('Enter the calories (or pick a food above).'); return; }
-      b = { name: q.trim(), per: 'serving', cal: Math.round(num(manual.cal)), p: Math.round(num(manual.p)), c: Math.round(num(manual.c)), f: Math.round(num(manual.f)), gramsPerServing: null, barcode: null };
+      b = { name: q.trim(), per: 'serving', cal: Math.round(num(manual.cal)), p: Math.round(num(manual.p)), c: Math.round(num(manual.c)), f: Math.round(num(manual.f)), gramsPerServing: null, barcode: null,
+        ...(num(manual.fiber) ? { fiber: num(manual.fiber) } : {}), ...(num(manual.sugar) ? { sugar: num(manual.sugar) } : {}), ...(num(manual.sodium) ? { sodium: num(manual.sodium) } : {}) };
       amt = amount || 1; un = 'serving';
     }
     const t = scale(b, amt || 0, un);
-    const entry: FoodEntry = { id: rid(), day, meal, name: b.name, calories: t.calories, protein: t.protein, carbs: t.carbs, fat: t.fat, servings: 1, amount: amt, unit: un, barcode: b.barcode || null, at: Date.now() };
-    const baseSave: SavedFood = { id: b.barcode || b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || rid(), name: b.name, per: b.per, cal: b.cal, p: b.p, c: b.c, f: b.f, gramsPerServing: b.gramsPerServing ?? null, barcode: b.barcode || null };
+    const entry: FoodEntry = { id: rid(), day, meal, name: b.name, calories: t.calories, protein: t.protein, carbs: t.carbs, fat: t.fat, servings: 1, amount: amt, unit: un, barcode: b.barcode || null, at: Date.now(), ...pickMicros(t) };
+    const baseSave: SavedFood = { id: b.barcode || b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || rid(), name: b.name, per: b.per, cal: b.cal, p: b.p, c: b.c, f: b.f, gramsPerServing: b.gramsPerServing ?? null, barcode: b.barcode || null, ...pickMicros(b) };
     await st.addFood(entry, save ? baseSave : null);
     if (shareGroup) await st.saveGroupFood(baseSave);
     onClose(); st.showToast(shareGroup ? 'Added & shared with group' : 'Added');
@@ -443,15 +453,60 @@ function ResultRow({ name, sub, onPress, onDelete }: { name: string; sub: string
     </Pressable>
   );
 }
-function ManualFields({ manual, setManual }: { manual: { cal: string; p: string; c: string; f: string }; setManual: (m: any) => void }) {
+type ManualMacros = { cal: string; p: string; c: string; f: string; fiber: string; sugar: string; sodium: string };
+function ManualFields({ manual, setManual }: { manual: ManualMacros; setManual: (m: any) => void }) {
+  const [more, setMore] = useState(false);
+  const cell = (k: keyof ManualMacros, l: string) => (
+    <View key={k} style={{ flex: 1 }}>
+      <Text style={[s.mut, { marginBottom: 4 }]}>{l}</Text>
+      <Field value={manual[k]} onChangeText={(t) => setManual({ ...manual, [k]: t.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="0" style={{ textAlign: 'center', paddingHorizontal: 4 }} />
+    </View>
+  );
   return (
-    <View style={{ flexDirection: 'row', gap: 8 }}>
-      {([['cal', 'Calories'], ['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']] as [keyof typeof manual, string][]).map(([k, l]) => (
-        <View key={k} style={{ flex: 1 }}>
-          <Text style={[s.mut, { marginBottom: 4 }]}>{l}</Text>
-          <Field value={manual[k]} onChangeText={(t) => setManual({ ...manual, [k]: t.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="0" style={{ textAlign: 'center', paddingHorizontal: 4 }} />
+    <>
+      <View style={{ flexDirection: 'row', gap: 8 }}>{cell('cal', 'Calories')}{cell('p', 'Protein')}{cell('c', 'Carbs')}{cell('f', 'Fat')}</View>
+      <Pressable onPress={() => setMore((v) => !v)}><Text style={[s.mut, { color: C.pink, marginTop: 6 }]}>{more ? '▴ Fewer' : '▾ Fiber, sugar, sodium (optional)'}</Text></Pressable>
+      {more ? <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>{cell('fiber', 'Fiber g')}{cell('sugar', 'Sugar g')}{cell('sodium', 'Sodium mg')}</View> : null}
+    </>
+  );
+}
+
+const EMPTY_NUT = { fiber: 0, sugar: 0, sodium: 0, potassium: 0, calcium: 0, iron: 0, vitC: 0, vitD: 0 };
+// Daily micronutrient targets (adult general reference; limits for sodium/sugar).
+const MICRO_ROWS: { key: keyof typeof EMPTY_NUT; label: string; unit: string; goal: number; limit?: boolean }[] = [
+  { key: 'sodium', label: 'Sodium', unit: 'mg', goal: 2300, limit: true },
+  { key: 'sugar', label: 'Sugar', unit: 'g', goal: 50, limit: true },
+  { key: 'potassium', label: 'Potassium', unit: 'mg', goal: 3400 },
+  { key: 'calcium', label: 'Calcium', unit: 'mg', goal: 1000 },
+  { key: 'iron', label: 'Iron', unit: 'mg', goal: 18 },
+  { key: 'vitC', label: 'Vitamin C', unit: 'mg', goal: 90 },
+  { key: 'vitD', label: 'Vitamin D', unit: 'mcg', goal: 20 },
+];
+function NutrientPanel({ nut }: { nut: typeof EMPTY_NUT }) {
+  const [open, setOpen] = useState(false);
+  const anyData = MICRO_ROWS.some((r) => nut[r.key] > 0);
+  return (
+    <View style={{ marginTop: 10 }}>
+      <Pressable onPress={() => setOpen((v) => !v)}><Text style={[s.mut, { color: C.pink }]}>{open ? '▴ Hide nutrients' : '▾ Sodium, sugar & vitamins'}</Text></Pressable>
+      {open ? (
+        <View style={{ marginTop: 6 }}>
+          {MICRO_ROWS.map((r) => {
+            const v = Math.round(nut[r.key] * 10) / 10;
+            const pct = Math.min(100, (v / r.goal) * 100);
+            const over = r.limit && v > r.goal;
+            return (
+              <View key={r.key} style={{ marginBottom: 6 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={s.body}>{r.label}</Text>
+                  <Text style={[s.mut, over ? { color: C.bad } : null]}>{v}{r.unit} / {r.limit ? '≤' : ''}{r.goal}{r.unit}</Text>
+                </View>
+                <View style={{ height: 5, backgroundColor: C.deep, marginTop: 3 }}><View style={{ height: 5, width: `${pct}%`, backgroundColor: over ? C.bad : r.limit ? C.warn : C.ok }} /></View>
+              </View>
+            );
+          })}
+          <Text style={[s.mut, { marginTop: 2 }]}>{anyData ? 'Fills from barcode scans, USDA data and AI meal scans. Common-list foods may not include every micro.' : 'Vitamins & minerals fill in when you scan barcodes, add a USDA key, or use AI meal scan — most common-list foods only carry macros.'}</Text>
         </View>
-      ))}
+      ) : null}
     </View>
   );
 }
@@ -477,6 +532,9 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const entries = Object.values(st.food).filter((f) => f.day === day).sort((a, b) => a.at - b.at);
   const mult = (f: FoodEntry) => f.amount != null ? 1 : (f.servings || 1); // new entries store final totals; old ones used servings
   const tot = entries.reduce((a, f) => ({ cal: a.cal + f.calories * mult(f), p: a.p + f.protein * mult(f), c: a.c + f.carbs * mult(f), f: a.f + f.fat * mult(f) }), { cal: 0, p: 0, c: 0, f: 0 });
+  // Sum extended nutrients (entries that have them).
+  const micro = (k: keyof FoodEntry) => entries.reduce((a, f) => a + ((f[k] as number) || 0) * mult(f), 0);
+  const nut = { fiber: micro('fiber'), sugar: micro('sugar'), sodium: micro('sodium'), potassium: micro('potassium'), calcium: micro('calcium'), iron: micro('iron'), vitC: micro('vitC'), vitD: micro('vitD') };
   const goal = st.profile?.calorieGoal || 2000;
   const exDay = Object.values(st.exercise).filter((e) => e.day === day).sort((a, b) => a.at - b.at);
   const exBurn = exDay.reduce((a, e) => a + e.kcal, 0);
@@ -519,7 +577,9 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           <Bar label="Protein" v={tot.p} goal={Math.round((goal * 0.3) / 4)} color={C.ok} />
           <Bar label="Carbs" v={tot.c} goal={Math.round((goal * 0.4) / 4)} color={C.warn} />
           <Bar label="Fat" v={tot.f} goal={Math.round((goal * 0.3) / 9)} color="#8ec5ff" />
+          <Bar label="Fiber" v={Math.round(nut.fiber)} goal={st.profile?.sex === 'f' ? 25 : 38} color="#b388ff" />
         </View>
+        <NutrientPanel nut={nut} />
         {goalEdit ? (
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
             <Field value={goalText} onChangeText={setGoalText} keyboardType="number-pad" style={{ flex: 1 }} />

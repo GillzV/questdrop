@@ -137,7 +137,11 @@ export type FoodEntry = {
   unit?: string;
   barcode: string | null;
   at: number;
+  // Extended nutrients (optional): fiber/sugar in g; sodium/potassium/calcium in mg; iron in mg; vitC in mg; vitD in mcg.
+  fiber?: number; sugar?: number; sodium?: number; potassium?: number; calcium?: number; iron?: number; vitC?: number; vitD?: number;
 };
+// Nutrient keys beyond the core macros, shared across food types.
+export type Micros = { fiber?: number; sugar?: number; sodium?: number; potassium?: number; calcium?: number; iron?: number; vitC?: number; vitD?: number };
 // Saved foods store the base macros so re-adding can rescale by amount+unit.
 export type SavedFood = {
   id: string;
@@ -147,7 +151,7 @@ export type SavedFood = {
   gramsPerServing?: number | null;
   barcode: string | null;
   by?: string;
-};
+} & Micros;
 
 export type TrackPoint = { lat: number; lng: number; t: number; mph: number };
 export type Trip = {

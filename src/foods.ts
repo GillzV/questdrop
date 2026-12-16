@@ -8,7 +8,12 @@ export type FoodBase = {
   gramsPerServing?: number | null;
   brand?: string | null;
   barcode?: string | null;
+  // Optional extended nutrients, on the same 'per' basis as the macros.
+  fiber?: number; sugar?: number; sodium?: number; potassium?: number; calcium?: number; iron?: number; vitC?: number; vitD?: number;
 };
+
+export type Nutrients = { calories: number; protein: number; carbs: number; fat: number;
+  fiber?: number; sugar?: number; sodium?: number; potassium?: number; calcium?: number; iron?: number; vitC?: number; vitD?: number };
 
 export const UNIT_G: Record<string, number> = { g: 1, oz: 28.3495, lb: 453.592, cup: 240, tbsp: 15, tsp: 5, ml: 1 };
 export const unitsFor = (b: FoodBase): string[] =>
@@ -27,7 +32,11 @@ export function scale(b: FoodBase, amount: number, unit: string) {
     factor = b.per === '100g' ? grams / 100 : grams / (b.gramsPerServing || 100);
   }
   const r = (n: number) => Math.round(n * factor);
-  return { calories: r(b.cal), protein: r(b.p), carbs: r(b.c), fat: r(b.f) };
+  const out: Nutrients = { calories: r(b.cal), protein: r(b.p), carbs: r(b.c), fat: r(b.f) };
+  const m = (k: keyof Nutrients, src: number | undefined, dp = 0) => { if (src != null) out[k] = dp ? Math.round(src * factor * 10) / 10 : Math.round(src * factor); };
+  m('fiber', b.fiber); m('sugar', b.sugar); m('sodium', b.sodium); m('potassium', b.potassium);
+  m('calcium', b.calcium); m('iron', b.iron, 1); m('vitC', b.vitC); m('vitD', b.vitD, 1);
+  return out;
 }
 
 export const amountLabel = (amount: number, unit: string) => `${+amount.toFixed(unit === 'g' || unit === 'ml' ? 0 : 2)} ${unit}${amount !== 1 && (unit === 'serving' || unit === 'cup') ? 's' : ''}`;

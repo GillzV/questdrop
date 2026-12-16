@@ -246,7 +246,8 @@ export function subscribeSteps(uid: string, sinceDay: string, onRows: Listener) 
   return onSnapshot(query(collection(db, 'users', uid, 'steps'), where('day', '>=', sinceDay)), (s) => onRows(toMap(s.docs)), () => {});
 }
 
-export type FoodHit = { name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number; gramsPerServing: number | null; barcode: string | null; brand: string | null };
+export type FoodHit = { name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number; gramsPerServing: number | null; barcode: string | null; brand: string | null;
+  fiber?: number; sugar?: number; sodium?: number; potassium?: number; calcium?: number; iron?: number; vitC?: number; vitD?: number };
 
 function toBase(p: any, barcode: string | null): FoodHit | null {
   const n = p?.nutriments || {};
@@ -257,10 +258,12 @@ function toBase(p: any, barcode: string | null): FoodHit | null {
   const suffix = per100 ? '_100g' : '_serving';
   const cal = num('energy-kcal', suffix);
   if (!cal && !n['energy-kcal' + suffix]) return null;
+  const opt = (k: string, mult = 1) => { const v = Number(n[k + suffix]); return isNaN(v) ? undefined : Math.round(v * mult * 10) / 10; };
   return {
     name: [p.brands?.split(',')[0], p.product_name].filter(Boolean).join(' ').trim() || 'Food',
     per, cal, p: num('proteins', suffix), c: num('carbohydrates', suffix), f: num('fat', suffix),
     gramsPerServing: servingG, barcode, brand: p.brands?.split(',')[0] || null,
+    fiber: opt('fiber'), sugar: opt('sugars'), sodium: opt('sodium', 1000), // OFF sodium is grams → mg
   };
 }
 
@@ -295,17 +298,21 @@ async function searchUSDA(q: string, key: string): Promise<FoodHit[]> {
   for (const f of (j.foods || [])) {
     const label = f.labelNutrients;
     const nut = (id: number) => { const n = (f.foodNutrients || []).find((x: any) => x.nutrientId === id); return n ? Math.round(Number(n.value) || 0) : 0; };
+    const nutO = (id: number, dp = 0) => { const n = (f.foodNutrients || []).find((x: any) => x.nutrientId === id); if (!n || n.value == null) return undefined; return dp ? Math.round(Number(n.value) * 10) / 10 : Math.round(Number(n.value)); };
+    const lab = (k: string) => (label?.[k]?.value != null ? Math.round(Number(label[k].value) * 10) / 10 : undefined);
     let hit: FoodHit | null = null;
     if (label && label.calories?.value != null) {
       // Branded: label values are per serving.
       const g = f.servingSizeUnit && /^(g|ml)$/i.test(f.servingSizeUnit) ? Number(f.servingSize) || null : null;
       hit = { name: [f.brandOwner || f.brandName, f.description].filter(Boolean).join(' ').trim(), per: 'serving',
         cal: Math.round(label.calories.value), p: Math.round(label.protein?.value || 0), c: Math.round(label.carbohydrates?.value || 0), f: Math.round(label.fat?.value || 0),
-        gramsPerServing: g, barcode: f.gtinUpc || null, brand: f.brandOwner || f.brandName || null };
+        gramsPerServing: g, barcode: f.gtinUpc || null, brand: f.brandOwner || f.brandName || null,
+        fiber: lab('fiber'), sugar: lab('sugars'), sodium: lab('sodium'), potassium: lab('potassium'), calcium: lab('calcium'), iron: lab('iron') };
     } else {
       // Foundation / SR Legacy: per 100g (1008 kcal, 1003 protein, 1005 carbs, 1004 fat).
       const cal = nut(1008); if (!cal) continue;
-      hit = { name: f.description || 'Food', per: '100g', cal, p: nut(1003), c: nut(1005), f: nut(1004), gramsPerServing: null, barcode: f.gtinUpc || null, brand: f.brandOwner || null };
+      hit = { name: f.description || 'Food', per: '100g', cal, p: nut(1003), c: nut(1005), f: nut(1004), gramsPerServing: null, barcode: f.gtinUpc || null, brand: f.brandOwner || null,
+        fiber: nutO(1079, 1), sugar: nutO(2000, 1), sodium: nutO(1093), potassium: nutO(1092), calcium: nutO(1087), iron: nutO(1089, 1), vitC: nutO(1162, 1), vitD: nutO(1114, 1) };
     }
     if (hit && hit.cal) out.push(hit);
   }

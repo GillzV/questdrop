@@ -1,7 +1,7 @@
 // AI meal scan via Google Gemini (user supplies a free API key). Sends a food photo,
 // gets back estimated items + macros. Estimates are rough — the user adjusts them.
 
-export type ScannedItem = { name: string; amount: number; unit: string; cal: number; p: number; c: number; f: number };
+export type ScannedItem = { name: string; amount: number; unit: string; cal: number; p: number; c: number; f: number; fiber?: number; sugar?: number; sodium?: number };
 
 const PROMPT =
   'You are a nutrition estimator. Look at this photo of food and identify each distinct food or drink item. ' +
@@ -15,6 +15,7 @@ const SCHEMA = {
     properties: {
       name: { type: 'STRING' }, amount: { type: 'NUMBER' }, unit: { type: 'STRING' },
       calories: { type: 'NUMBER' }, protein_g: { type: 'NUMBER' }, carbs_g: { type: 'NUMBER' }, fat_g: { type: 'NUMBER' },
+      fiber_g: { type: 'NUMBER' }, sugar_g: { type: 'NUMBER' }, sodium_mg: { type: 'NUMBER' },
     },
     required: ['name', 'amount', 'unit', 'calories', 'protein_g', 'carbs_g', 'fat_g'],
   },
@@ -49,8 +50,10 @@ export async function scanMeal(dataUri: string, key: string, pref: ScanPref = 'b
   let lastErr = 'Couldn’t reach Gemini.';
   for (const model of modelsFor(pref)) {
     try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 45000); // don't hang forever
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal }).finally(() => clearTimeout(timer));
       if (r.status === 404) continue; // model renamed/removed — try the next
       if (!r.ok) { lastErr = reason(r.status, await r.text().catch(() => '')); if (r.status === 429 || r.status === 400 || r.status === 403) return { error: lastErr }; continue; }
       const j = await r.json();
@@ -65,9 +68,13 @@ export async function scanMeal(dataUri: string, key: string, pref: ScanPref = 'b
         p: Math.max(0, Math.round(Number(x.protein_g) || 0)),
         c: Math.max(0, Math.round(Number(x.carbs_g) || 0)),
         f: Math.max(0, Math.round(Number(x.fat_g) || 0)),
+        fiber: x.fiber_g != null ? Math.max(0, Math.round(Number(x.fiber_g))) : undefined,
+        sugar: x.sugar_g != null ? Math.max(0, Math.round(Number(x.sugar_g))) : undefined,
+        sodium: x.sodium_mg != null ? Math.max(0, Math.round(Number(x.sodium_mg))) : undefined,
       }));
       return { items };
     } catch (e: any) {
+      if (e?.name === 'AbortError') return { error: 'Scan timed out — check your connection and try again.' };
       lastErr = 'Network or response error reading Gemini.';
     }
   }

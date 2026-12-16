@@ -20,8 +20,16 @@ const SCHEMA = {
   },
 };
 
-// Model names change; try current aliases first, fall back on 404.
-const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+// Model names change; use "-latest" aliases first, with dated fallbacks on 404.
+const FAST = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
+const BAL = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+const BEST = ['gemini-pro-latest', 'gemini-2.5-pro'];
+export type ScanPref = 'fast' | 'balanced' | 'best';
+function modelsFor(pref: ScanPref): string[] {
+  if (pref === 'fast') return [...FAST, ...BAL];        // most scans/day, decent accuracy
+  if (pref === 'best') return [...BEST, ...BAL];         // best accuracy, fewer scans/day
+  return [...BAL, ...FAST];                              // balanced (default)
+}
 
 function reason(status: number, body: string): string {
   if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(body)) return 'That Gemini key isn’t valid — double-check it.';
@@ -30,7 +38,7 @@ function reason(status: number, body: string): string {
   return `Gemini error (${status}).`;
 }
 
-export async function scanMeal(dataUri: string, key: string): Promise<{ items: ScannedItem[] } | { error: string }> {
+export async function scanMeal(dataUri: string, key: string, pref: ScanPref = 'balanced'): Promise<{ items: ScannedItem[] } | { error: string }> {
   const m = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
   if (!m) return { error: 'Couldn’t read that photo.' };
   const [, mime, b64] = m;
@@ -39,7 +47,7 @@ export async function scanMeal(dataUri: string, key: string): Promise<{ items: S
     generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
   });
   let lastErr = 'Couldn’t reach Gemini.';
-  for (const model of MODELS) {
+  for (const model of modelsFor(pref)) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });

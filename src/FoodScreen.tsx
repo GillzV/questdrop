@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, Switch, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Btn, Card, Chip, Field, Label, Screen, Sheet, Stepper, s } from './ui';
+import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { Icon } from './Icon';
 import { today, useStore } from './store';
@@ -264,9 +264,19 @@ function DataKeyRow() {
       <KeyEditor label="USDA data key for more foods" placeholder="USDA API key" value={st.profile?.usdaKey}
         help="Free, instant key from fdc.nal.usda.gov/api-key-signup.html — paste it here for USDA's full food database (generic + US brands) in search."
         onSave={(v) => st.saveProfile({ usdaKey: v })} />
+      {process.env.EXPO_PUBLIC_GEMINI_KEY ? <Text style={[s.mut, { marginTop: 10, color: C.ok }]}>✓ Meal scan is ready (shared key). Add your own key below only if you want your own separate daily limit.</Text> : null}
       <KeyEditor label="Gemini key for AI meal photo scan" placeholder="Gemini API key" value={st.profile?.geminiKey}
         help="Free key from aistudio.google.com/apikey — paste it to scan a photo of your meal and auto-estimate the foods & macros. Resets daily, never expires."
         onSave={(v) => st.saveProfile({ geminiKey: v })} />
+      {st.profile?.geminiKey || process.env.EXPO_PUBLIC_GEMINI_KEY ? (
+        <View style={{ marginTop: 8 }}>
+          <Text style={[s.mut, { marginBottom: 4 }]}>Scan model</Text>
+          <Segmented value={st.profile?.geminiModel || 'balanced'}
+            options={[['fast', 'Most scans'], ['balanced', 'Balanced'], ['best', 'Best quality']]}
+            onChange={(v) => st.saveProfile({ geminiModel: v as 'fast' | 'balanced' | 'best' })} />
+          <Text style={[s.mut, { marginTop: 4 }]}>“Most scans” = highest free daily limit (lighter model). “Best quality” = most accurate but fewer scans/day. Balanced is the sweet spot.</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -292,12 +302,14 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
 
   const runMealScan = async () => {
     setAiErr('');
-    const key = st.profile?.geminiKey;
+    // A shared key baked in at build time (Expo env var) works for everyone; a
+    // personal key in Settings overrides it and uses that person's own daily limit.
+    const key = st.profile?.geminiKey || process.env.EXPO_PUBLIC_GEMINI_KEY || '';
     if (!key) { setAiErr('Add a free Gemini key (below) to use AI meal scan.'); return; }
     const uri = await pickPhoto(true, 1024, 0.6);
     if (!uri) return;
     setAiBusy(true);
-    const r = await scanMeal(uri, key);
+    const r = await scanMeal(uri, key, st.profile?.geminiModel || 'balanced');
     setAiBusy(false);
     if ('error' in r) { setAiErr(r.error); return; }
     setScanned(r.items);

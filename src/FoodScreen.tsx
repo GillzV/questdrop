@@ -308,7 +308,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
           </View>
           <Label>Amount</Label>
           <View style={[s.row, { alignItems: 'center', gap: 10 }]}>
-            <Stepper value={amount} step={unit === 'g' ? 10 : unit === 'oz' ? 1 : 0.5} min={0} onChange={setAmount} width={70} />
+            <Stepper value={amount} step={unit === 'g' ? 10 : unit === 'oz' ? 0.5 : 0.5} min={0} onChange={setAmount} width={70} />
             <View style={{ flex: 1 }}>
               <View style={[s.row, { gap: 6 }]}>{unitsFor(base).map((u) => <Chip key={u} label={u} on={unit === u} onPress={() => setUnit(u)} />)}</View>
             </View>
@@ -386,7 +386,9 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const bw = Object.values(st.weights).sort((a, b) => b.at - a.at)[0]?.lb ?? st.profile?.startWeight ?? null;
   const stepBurn = bw && stepsCount ? stepsBurnKcal(stepsCount, bw) : 0;
   const burned = exBurn + stepBurn;
-  const left = goal - tot.cal + burned; // exercise + steps earn calories back
+  const left = goal - tot.cal + burned; // total you can still eat
+  const baseLeft = goal - tot.cal;      // left on your base goal
+  const allow = goal + burned;          // total allowance incl. earned calories
   const [exOpen, setExOpen] = useState(false);
   return (
     <Screen title="Food tracker" onBack={onBack}>
@@ -400,12 +402,20 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: F.cond, fontSize: 44, color: left >= 0 ? C.ink : C.bad, lineHeight: 46 }}>{Math.round(Math.abs(left)).toLocaleString()}</Text>
-            <Text style={s.mut}>{left >= 0 ? 'calories left' : 'calories over'} · {Math.round(tot.cal).toLocaleString()} eaten{burned ? ` · ${Math.round(burned).toLocaleString()} burned` : ''}</Text>
+            <Text style={{ fontFamily: F.cond, fontSize: 44, color: baseLeft >= 0 ? C.ink : C.bad, lineHeight: 46 }}>{Math.round(Math.abs(baseLeft)).toLocaleString()}</Text>
+            <Text style={s.mut}>
+              {baseLeft >= 0 ? 'calories left' : 'over'}
+              {burned ? <Text style={{ color: C.warn, fontFamily: F.bodyB }}>  +{Math.round(burned).toLocaleString()} steps/workouts</Text> : null}
+            </Text>
+            <Text style={s.mut}>{Math.round(tot.cal).toLocaleString()} eaten{burned ? ` · ${Math.round(left).toLocaleString()} total left` : ''}</Text>
           </View>
           <Pressable onPress={() => { setGoalText(String(goal)); setGoalEdit(true); }}><Text style={[s.mut, { color: C.pink }]}>Goal {goal} ✎</Text></Pressable>
         </View>
-        <View style={{ height: 10, backgroundColor: C.deep, marginVertical: 10 }}><View style={{ height: 10, width: `${Math.min(100, (Math.max(0, tot.cal - burned) / goal) * 100)}%`, backgroundColor: left >= 0 ? C.pink : C.bad }} /></View>
+        {/* bar: deep base, yellow = earned activity room, pink = eaten */}
+        <View style={{ height: 10, backgroundColor: C.deep, marginVertical: 10, overflow: 'hidden' }}>
+          {burned ? <View style={{ position: 'absolute', left: `${(goal / allow) * 100}%`, width: `${(burned / allow) * 100}%`, top: 0, bottom: 0, backgroundColor: C.warn }} /> : null}
+          <View style={{ height: 10, width: `${Math.min(100, (tot.cal / allow) * 100)}%`, backgroundColor: baseLeft >= 0 ? C.pink : C.bad }} />
+        </View>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Bar label="Protein" v={tot.p} goal={Math.round((goal * 0.3) / 4)} color={C.ok} />
           <Bar label="Carbs" v={tot.c} goal={Math.round((goal * 0.4) / 4)} color={C.warn} />

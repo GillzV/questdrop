@@ -102,6 +102,11 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
     return { target, realLoss, date: projDate(realLoss), floored: target > wanted + 5 };
   };
   const plan1 = plan(1), plan2 = plan(2);
+  // Custom "visualize" plan — any calorie target, NO safety floor.
+  const customCal = p?.customCal ?? null;
+  const customRate = maintain != null && customCal != null ? ((maintain - customCal) * 7) / 3500 : null; // lb/week, can be huge or negative
+  const customDate = projDate(customRate);
+  const activeRate = p?.planRate ?? (customCal != null ? customRate : null); // for the on-track tracker
   const paceDate = projDate(pace != null ? -pace : null); // pace negative when losing
 
   return (
@@ -198,9 +203,14 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
         <>
           <Label hint="tap to pick">Goal plan</Label>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <PlanCard rate={1} data={plan1} unit={U} picked={p?.planRate === 1} onPick={() => st.saveProfile({ planRate: p?.planRate === 1 ? null : 1 })} />
-            <PlanCard rate={2} data={plan2} unit={U} picked={p?.planRate === 2} onPick={() => st.saveProfile({ planRate: p?.planRate === 2 ? null : 2 })} />
+            <PlanCard rate={1} data={plan1} unit={U} picked={p?.planRate === 1} onPick={() => st.saveProfile({ planRate: p?.planRate === 1 ? null : 1, customCal: null })} />
+            <PlanCard rate={2} data={plan2} unit={U} picked={p?.planRate === 2} onPick={() => st.saveProfile({ planRate: p?.planRate === 2 ? null : 2, customCal: null })} />
           </View>
+          <CustomPlanCard
+            cal={customCal} rate={customRate} date={customDate} unit={U} maintain={maintain}
+            onSet={(v) => st.saveProfile({ customCal: v, planRate: null })}
+            onClear={() => st.saveProfile({ customCal: null })}
+          />
 
           {/* on-track tracker vs your real pace */}
           <Card style={{ borderLeftColor: GREENL }}>
@@ -215,15 +225,16 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
                   Losing <Text style={{ color: C.ok, fontWeight: '700' }}>{fmt(toDisp(-pace, U), 1)} {U}/wk</Text>
                   {paceDate ? <> · goal around <Text style={{ color: C.ink, fontWeight: '700' }}>{projFmt(paceDate)}</Text></> : null}
                 </Text>
-                {p?.planRate ? (() => {
-                  const target = p.planRate;
+                {activeRate && activeRate > 0 ? (() => {
+                  const target = activeRate;
                   const actual = -pace;
                   const onTrack = actual >= target * 0.9;
                   const ahead = actual >= target * 1.1;
+                  const targetCal = p?.planRate ? plan(p.planRate)?.target : customCal;
                   return (
                     <Text style={[s.body, { marginTop: 6, color: onTrack ? C.ok : C.warn, fontWeight: '700' }]}>
-                      {ahead ? '▲ Ahead of' : onTrack ? '✓ On track for' : '▼ Behind'} your {target} {U}/wk plan
-                      {!onTrack ? ` — tighten up toward ${plan(target)?.target ?? ''} cal/day` : ''}
+                      {ahead ? '▲ Ahead of' : onTrack ? '✓ On track for' : '▼ Behind'} your {fmt(toDisp(target, U), 1)} {U}/wk plan
+                      {!onTrack && targetCal ? ` — aim for ~${Math.round(targetCal)} cal/day` : ''}
                     </Text>
                   );
                 })() : <Text style={[s.mut, { marginTop: 4 }]}>Pick a plan above to see if you're on track.</Text>}
@@ -291,6 +302,45 @@ function HeroStat({ label, value, align = 'left' }: { label: string; value: stri
     </View>
   );
 }
+
+function CustomPlanCard({ cal, rate, date, unit, maintain, onSet, onClear }: {
+  cal: number | null; rate: number | null; date: Date | null; unit: 'lb' | 'kg'; maintain: number | null;
+  onSet: (v: number) => void; onClear: () => void;
+}) {
+  const [editing, setEditing] = useState(cal == null);
+  const [v, setV] = useState(cal != null ? String(cal) : '');
+  React.useEffect(() => { setV(cal != null ? String(cal) : ''); setEditing(cal == null); }, [cal]);
+  const picked = cal != null;
+  const gaining = rate != null && rate < 0;
+  return (
+    <View style={{ backgroundColor: C.nav, borderWidth: 2, borderColor: picked ? C.pink : C.line, padding: 12, marginBottom: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text style={{ color: picked ? C.pink : C.mut, fontSize: 11, fontFamily: F.condB, letterSpacing: 1, flex: 1 }}>CUSTOM — VISUALIZE (NO SAFETY FLOOR){picked ? '  ✓' : ''}</Text>
+        {picked ? <Pressable onPress={onClear}><Text style={{ color: C.mut, fontFamily: F.condB }}>CLEAR</Text></Pressable> : null}
+      </View>
+      {editing ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+          <Field value={v} onChangeText={setV} keyboardType="number-pad" placeholder="e.g. 900" style={{ flex: 1 }} />
+          <Text style={s.mut}>cal/day</Text>
+          <Btn title="Set" kind="pink" onPress={() => { const n = parseInt(v.replace(/[^0-9]/g, ''), 10); if (!isNaN(n) && n > 0) onSet(n); }} />
+        </View>
+      ) : (
+        <Pressable onPress={() => setEditing(true)} style={{ marginTop: 6 }}>
+          <Text style={{ color: C.ink, fontSize: 26, fontFamily: F.cond }}>{cal}<Text style={{ fontSize: 13, color: C.mut }}> cal/day  ·  tap to change</Text></Text>
+          {rate != null ? (
+            <Text style={[s.mut, { marginTop: 2 }]}>
+              {gaining
+                ? <>that's a surplus → gaining ~{fmt(Math.abs(toDisp(rate, unit)), 1)} {unit}/wk</>
+                : <>≈ {fmt(toDisp(rate, unit), 1)} {unit}/wk{date ? ` · goal ~${projFmt(date)}` : ''}</>}
+            </Text>
+          ) : null}
+          {!gaining && maintain != null && cal != null && cal < (p4Floor()) ? <Text style={{ color: C.bad, fontSize: 11, marginTop: 2 }}>⚠ very low — visualization only, not a safe intake</Text> : null}
+        </Pressable>
+      )}
+    </View>
+  );
+}
+const p4Floor = () => 1200;
 
 function PlanCard({ rate, data, unit, picked, onPick }: {
   rate: number; data: { target: number; realLoss: number; date: Date | null; floored: boolean } | null; unit: 'lb' | 'kg'; picked: boolean; onPick: () => void;

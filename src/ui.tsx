@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle,
 } from 'react-native';
@@ -155,10 +155,14 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 }
 
 export function Stepper({ value, onChange, step = 1, min = 0, width = 64 }: { value: number; onChange: (n: number) => void; step?: number; min?: number; width?: number }) {
+  // Keep a local text buffer so you can type decimals ("2.5") without the "." being
+  // eaten mid-entry. Only resync the text when the value changes from outside (buttons).
+  const [txt, setTxt] = useState(String(value));
+  useEffect(() => { if (parseFloat(txt.replace(',', '.')) !== value) setTxt(String(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View style={s2.stepper}>
       <Pressable style={s2.stepB} onPress={() => onChange(Math.max(min, Math.round((value - step) * 100) / 100))} accessibilityLabel="Decrease"><Text style={s2.stepT}>−</Text></Pressable>
-      <TextInput keyboardType="decimal-pad" value={String(value)} onChangeText={(t) => { const n = parseFloat(t.replace(',', '.')); onChange(isNaN(n) ? 0 : n); }}
+      <TextInput keyboardType="decimal-pad" value={txt} onChangeText={(t) => { setTxt(t); const n = parseFloat(t.replace(',', '.')); if (!isNaN(n)) onChange(n); }}
         style={[s2.stepIn, { width }]} selectTextOnFocus />
       <Pressable style={s2.stepB} onPress={() => onChange(Math.round((value + step) * 100) / 100)} accessibilityLabel="Increase"><Text style={s2.stepT}>+</Text></Pressable>
     </View>

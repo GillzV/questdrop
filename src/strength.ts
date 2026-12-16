@@ -85,6 +85,21 @@ export function est1RMForLift(exercise: string, workouts: { by: string; unit: 'l
   return best > 0 ? best : null;
 }
 
+// Estimated calories burned by a lifting session, from bodyweight + the work done
+// (sets and reps drive the time; a resistance-training MET sets the rate).
+export function workoutBurnKcal(sets: WorkoutSet[], bodyLb: number | null): number {
+  if (!bodyLb) return 0;
+  const done = sets.filter((x) => x.reps > 0);
+  if (!done.length) return 0;
+  const kg = bodyLb / LB_PER_KG;
+  const totalReps = done.reduce((a, x) => a + x.reps, 0);
+  const workSec = totalReps * 3.5;     // ~3.5 s per rep under tension
+  const restSec = done.length * 75;    // ~75 s rest between sets
+  const minutes = Math.min(150, (workSec + restSec) / 60);
+  const MET = 5.0;                      // vigorous resistance training
+  return Math.round((MET * kg * minutes) / 60);
+}
+
 export type StrengthStats = {
   level: string; metric: string;
   byWeight: number; byAge: number; byBoth: number; world: number;

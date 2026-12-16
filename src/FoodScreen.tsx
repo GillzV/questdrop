@@ -10,6 +10,7 @@ import { lookupBarcode, searchFoods, FoodHit, rid } from './api';
 import { amountLabel, defaultUnit, FoodBase, scale, searchGeneric, unitsFor } from './foods';
 import { burnKcal, minutesFor, searchActivities, stepsBurnKcal } from './activities';
 import { healthAvailable, syncTodaySteps } from './health';
+import { workoutBurnKcal } from './strength';
 import type { FoodEntry, SavedFood } from './types';
 
 const MEALS: [FoodEntry['meal'], string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
@@ -385,7 +386,8 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const stepsCount = (st.steps as any)[day]?.count ?? 0;
   const bw = Object.values(st.weights).sort((a, b) => b.at - a.at)[0]?.lb ?? st.profile?.startWeight ?? null;
   const stepBurn = bw && stepsCount ? stepsBurnKcal(stepsCount, bw) : 0;
-  const burned = exBurn + stepBurn;
+  const workoutBurn = bw ? Object.values(st.workouts).filter((w) => w.by === st.uid && today(new Date(w.at)) === day).reduce((a, w) => a + workoutBurnKcal(w.sets, bw), 0) : 0;
+  const burned = exBurn + stepBurn + workoutBurn;
   const left = goal - tot.cal + burned; // total you can still eat
   const baseLeft = goal - tot.cal;      // left on your base goal
   const allow = goal + burned;          // total allowance incl. earned calories

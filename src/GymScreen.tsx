@@ -9,7 +9,7 @@ import { rid } from './api';
 import { countBoard, dayStreakBoard, PRESET_EXERCISES, poundForPoundBoard, prBoard, relativeBoard, toUnit, volumeBoard, weekStreakBoard } from './boards';
 import { Leaderboard } from './Leaderboard';
 import { pickPhoto } from './photo';
-import { est1RMForLift, matchLift, strengthForSets } from './strength';
+import { est1RMForLift, matchLift, strengthForSets, workoutBurnKcal } from './strength';
 import { Plan, PLANS, PlanLift } from './plans';
 import type { Workout, WorkoutSet } from './types';
 
@@ -161,6 +161,7 @@ function HistoryTab() {
   const [who, setWho] = useState<'me' | 'all'>('me');
   const [sure, setSure] = useState<string | null>(null);
   const [viewImg, setViewImg] = useState<string | null>(null);
+  const myBodyLb = Object.values(st.weights).sort((a, b) => b.at - a.at)[0]?.lb ?? st.profile?.startWeight ?? null;
   const ws = Object.values(st.workouts).filter((w) => who === 'all' || w.by === st.uid).sort((a, b) => b.at - a.at);
   return (
     <>
@@ -172,7 +173,7 @@ function HistoryTab() {
         return (
           <Card key={w.id}>
             <Text style={{ fontFamily: F.condB, fontSize: 18, color: C.ink }}>{w.pr ? '🏆 ' : ''}{fmtDay(w.at).toUpperCase()} · {st.name(w.by).toUpperCase()}{w.pr ? ' · PR' : ''}</Text>
-            <Text style={s.mut}>{w.sets.length} sets · {Math.round(vol).toLocaleString()} {w.unit}{w.note ? ' · ' + w.note : ''}</Text>
+            <Text style={s.mut}>{w.sets.length} sets · {Math.round(vol).toLocaleString()} {w.unit}{(() => { const b = w.by === st.uid ? workoutBurnKcal(w.sets, myBodyLb) : 0; return b ? ` · ≈ ${b} cal burned` : ''; })()}{w.note ? ' · ' + w.note : ''}</Text>
             {ex.map((e) => {
               const xs = w.sets.filter((x) => x.exercise === e);
               return (

@@ -11,6 +11,8 @@ import { amountLabel, defaultUnit, FoodBase, scale, searchGeneric, unitsFor } fr
 import { burnKcal, minutesFor, searchActivities, stepsBurnKcal } from './activities';
 import { healthAvailable, syncTodaySteps } from './health';
 import { workoutBurnKcal } from './strength';
+import { scanMeal, ScannedItem } from './gemini';
+import { pickPhoto } from './photo';
 import type { FoodEntry, SavedFood } from './types';
 
 const MEALS: [FoodEntry['meal'], string][] = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
@@ -181,26 +183,90 @@ function LogExercise({ visible, day, onClose }: { visible: boolean; day: string;
   );
 }
 
-function DataKeyRow() {
+function ScanReview({ items, meal, day, onClose }: { items: ScannedItem[] | null; meal: FoodEntry['meal']; day: string; onClose: (added: boolean) => void }) {
   const st = useStore();
+  const [rows, setRows] = useState<ScannedItem[]>([]);
+  useEffect(() => { if (items) setRows(items.map((x) => ({ ...x }))); }, [items]);
+
+  const setAmt = (i: number, next: number) => setRows((r) => r.map((x, j) => {
+    if (j !== i) return x;
+    const f = x.amount > 0 ? next / x.amount : 1; // scale macros with the serving
+    return { ...x, amount: next, cal: Math.round(x.cal * f), p: Math.round(x.p * f), c: Math.round(x.c * f), f: Math.round(x.f * f) };
+  }));
+  const setField = (i: number, k: keyof ScannedItem, v: any) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+
+  const addAll = async () => {
+    for (const x of rows) {
+      const e: FoodEntry = { id: rid(), day, meal, name: x.name, calories: x.cal, protein: x.p, carbs: x.c, fat: x.f, servings: 1, amount: x.amount, unit: x.unit, barcode: null, at: Date.now() };
+      await st.addFood(e, null);
+    }
+    st.showToast(`Added ${rows.length} item${rows.length === 1 ? '' : 's'}`);
+    onClose(true);
+  };
+
+  const total = rows.reduce((a, x) => a + x.cal, 0);
+  return (
+    <Sheet visible={!!items} onClose={() => onClose(false)} eyebrow="AI scan" title="Review & adjust" lead="Estimates from the photo — tweak the amounts and macros, then add.">
+      {rows.map((x, i) => (
+        <View key={i} style={{ backgroundColor: C.nav, padding: 10, marginBottom: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Field value={x.name} onChangeText={(t) => setField(i, 'name', t)} style={{ flex: 1 }} />
+            <Pressable onPress={() => setRows((r) => r.filter((_, j) => j !== i))} style={{ padding: 6 }}><Icon name="close" size={16} color={C.mut} /></Pressable>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+            <Stepper value={x.amount} step={x.unit === 'g' ? 10 : 0.5} min={0} onChange={(n) => setAmt(i, n)} width={64} />
+            <View style={{ flexDirection: 'row', gap: 4, flex: 1, flexWrap: 'wrap' }}>
+              {(['g', 'oz', 'cup', 'piece', 'serving'] as const).map((u) => <Chip key={u} label={u} on={x.unit === u} onPress={() => setField(i, 'unit', u)} />)}
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+            {(['cal', 'p', 'c', 'f'] as const).map((k) => (
+              <View key={k} style={{ flex: 1 }}>
+                <Text style={[s.mut, { fontSize: 11 }]}>{k === 'cal' ? 'Cal' : k.toUpperCase()}</Text>
+                <Field value={String(x[k])} onChangeText={(t) => setField(i, k, Math.max(0, parseInt(t.replace(/[^0-9]/g, ''), 10) || 0))} keyboardType="number-pad" style={{ textAlign: 'center', paddingHorizontal: 2 }} />
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+      {rows.length ? <Btn title={`Add ${rows.length} item${rows.length === 1 ? '' : 's'} · ${total} cal`} kind="pink" onPress={addAll} style={{ marginTop: 6 }} /> : <Text style={s.mut}>Nothing to add.</Text>}
+    </Sheet>
+  );
+}
+
+function KeyEditor({ label, placeholder, help, value, onSave }: { label: string; placeholder: string; help: string; value: string | null | undefined; onSave: (v: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState('');
-  useEffect(() => { setKey(st.profile?.usdaKey || ''); }, [open]);
-  const has = !!st.profile?.usdaKey;
+  useEffect(() => { setKey(value || ''); }, [open, value]);
+  const has = !!value;
   return (
-    <View style={{ marginTop: 14 }}>
+    <View style={{ marginTop: 10 }}>
       <Pressable onPress={() => setOpen((v) => !v)}>
-        <Text style={[s.mut, { color: C.pink }]}>{has ? '✓ USDA data key added' : '+ Add USDA data key for more foods'} {open ? '▴' : '▾'}</Text>
+        <Text style={[s.mut, { color: C.pink }]}>{has ? `✓ ${label} added` : `+ ${label}`} {open ? '▴' : '▾'}</Text>
       </Pressable>
       {open ? (
         <View style={{ marginTop: 8 }}>
-          <Text style={s.mut}>Free, instant key from fdc.nal.usda.gov/api-key-signup.html — paste it here for USDA's full food database (generic + US brands) in search.</Text>
+          <Text style={s.mut}>{help}</Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-            <Field value={key} onChangeText={setKey} placeholder="USDA API key" autoCapitalize="none" autoCorrect={false} style={{ flex: 1 }} />
-            <Btn title="Save" kind="pink" onPress={() => { st.saveProfile({ usdaKey: key.trim() || null }); setOpen(false); }} />
+            <Field value={key} onChangeText={setKey} placeholder={placeholder} autoCapitalize="none" autoCorrect={false} style={{ flex: 1 }} />
+            <Btn title="Save" kind="pink" onPress={() => { onSave(key.trim() || null); setOpen(false); }} />
           </View>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+function DataKeyRow() {
+  const st = useStore();
+  return (
+    <View style={{ marginTop: 14 }}>
+      <KeyEditor label="USDA data key for more foods" placeholder="USDA API key" value={st.profile?.usdaKey}
+        help="Free, instant key from fdc.nal.usda.gov/api-key-signup.html — paste it here for USDA's full food database (generic + US brands) in search."
+        onSave={(v) => st.saveProfile({ usdaKey: v })} />
+      <KeyEditor label="Gemini key for AI meal photo scan" placeholder="Gemini API key" value={st.profile?.geminiKey}
+        help="Free key from aistudio.google.com/apikey — paste it to scan a photo of your meal and auto-estimate the foods & macros. Resets daily, never expires."
+        onSave={(v) => st.saveProfile({ geminiKey: v })} />
     </View>
   );
 }
@@ -219,7 +285,23 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
   const [manual, setManual] = useState<{ cal: string; p: string; c: string; f: string }>({ cal: '', p: '', c: '', f: '' });
   const [scan, setScan] = useState(false);
   const [err, setErr] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiErr, setAiErr] = useState('');
+  const [scanned, setScanned] = useState<ScannedItem[] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const runMealScan = async () => {
+    setAiErr('');
+    const key = st.profile?.geminiKey;
+    if (!key) { setAiErr('Add a free Gemini key (below) to use AI meal scan.'); return; }
+    const uri = await pickPhoto(true, 1024, 0.6);
+    if (!uri) return;
+    setAiBusy(true);
+    const r = await scanMeal(uri, key);
+    setAiBusy(false);
+    if ('error' in r) { setAiErr(r.error); return; }
+    setScanned(r.items);
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -281,8 +363,10 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
           <Label>Search foods</Label>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Field value={q} onChangeText={setQ} placeholder="e.g. chicken breast, banana…" style={{ flex: 1 }} />
-            <Btn title="Scan" kind="pink" onPress={() => setScan(true)} />
+            <Btn title="Barcode" kind="pink" onPress={() => setScan(true)} />
           </View>
+          <Btn title={aiBusy ? 'Scanning meal…' : '📷 Scan a meal with AI'} disabled={aiBusy} style={{ marginTop: 8 }} onPress={runMealScan} />
+          {aiErr ? <Text style={[s.err, { marginTop: 4 }]}>{aiErr}</Text> : null}
           {searching ? <ActivityIndicator color={C.pink} style={{ marginTop: 10 }} /> : null}
           {savedMatches.length ? <Text style={s.sec}>YOUR FOODS</Text> : null}
           {savedMatches.map((f) => <ResultRow key={'s' + f.id} name={f.name} sub={`${f.cal} cal / ${f.per === '100g' ? '100g' : 'serving'}`} onPress={() => pick(savedToBase(f))} onDelete={() => st.deleteSavedFood(f.id)} />)}
@@ -333,6 +417,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
       <Text style={s.err}>{err}</Text>
       <Btn title={`Add ${totals.calories} cal`} kind="pink" onPress={add} />
       <Scanner visible={scan} onClose={() => setScan(false)} onCode={onCode} />
+      <ScanReview items={scanned} meal={meal} day={day} onClose={(added) => { setScanned(null); if (added) onClose(); }} />
     </Sheet>
   );
 }

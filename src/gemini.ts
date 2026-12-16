@@ -1,0 +1,67 @@
+// AI meal scan via Google Gemini (user supplies a free API key). Sends a food photo,
+// gets back estimated items + macros. Estimates are rough — the user adjusts them.
+
+export type ScannedItem = { name: string; amount: number; unit: string; cal: number; p: number; c: number; f: number };
+
+const PROMPT =
+  'You are a nutrition estimator. Look at this photo of food and identify each distinct food or drink item. ' +
+  'For each item, estimate the portion visible and its nutrition. Return amounts for the portion shown (not per 100g). ' +
+  'unit must be one of: g, oz, cup, tbsp, piece, serving. Be realistic. If unsure, give your best estimate.';
+
+const SCHEMA = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: {
+      name: { type: 'STRING' }, amount: { type: 'NUMBER' }, unit: { type: 'STRING' },
+      calories: { type: 'NUMBER' }, protein_g: { type: 'NUMBER' }, carbs_g: { type: 'NUMBER' }, fat_g: { type: 'NUMBER' },
+    },
+    required: ['name', 'amount', 'unit', 'calories', 'protein_g', 'carbs_g', 'fat_g'],
+  },
+};
+
+// Model names change; try current aliases first, fall back on 404.
+const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+
+function reason(status: number, body: string): string {
+  if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(body)) return 'That Gemini key isn’t valid — double-check it.';
+  if (status === 403) return 'Gemini key isn’t authorized (enable the Generative Language API for it).';
+  if (status === 429) return 'Hit today’s free Gemini limit — try again later.';
+  return `Gemini error (${status}).`;
+}
+
+export async function scanMeal(dataUri: string, key: string): Promise<{ items: ScannedItem[] } | { error: string }> {
+  const m = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
+  if (!m) return { error: 'Couldn’t read that photo.' };
+  const [, mime, b64] = m;
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data: b64 } }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
+  });
+  let lastErr = 'Couldn’t reach Gemini.';
+  for (const model of MODELS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      if (r.status === 404) continue; // model renamed/removed — try the next
+      if (!r.ok) { lastErr = reason(r.status, await r.text().catch(() => '')); if (r.status === 429 || r.status === 400 || r.status === 403) return { error: lastErr }; continue; }
+      const j = await r.json();
+      const text: string = (j?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
+      const raw = JSON.parse(text);
+      if (!Array.isArray(raw) || !raw.length) return { error: 'No food found in that photo — try a clearer shot.' };
+      const items: ScannedItem[] = raw.map((x: any) => ({
+        name: String(x.name || 'Food').slice(0, 60),
+        amount: Math.max(0.1, Number(x.amount) || 1),
+        unit: ['g', 'oz', 'cup', 'tbsp', 'piece', 'serving'].includes(x.unit) ? x.unit : 'serving',
+        cal: Math.max(0, Math.round(Number(x.calories) || 0)),
+        p: Math.max(0, Math.round(Number(x.protein_g) || 0)),
+        c: Math.max(0, Math.round(Number(x.carbs_g) || 0)),
+        f: Math.max(0, Math.round(Number(x.fat_g) || 0)),
+      }));
+      return { items };
+    } catch (e: any) {
+      lastErr = 'Network or response error reading Gemini.';
+    }
+  }
+  return { error: lastErr };
+}

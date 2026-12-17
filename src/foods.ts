@@ -18,8 +18,8 @@ export type Nutrients = { calories: number; protein: number; carbs: number; fat:
 export const UNIT_G: Record<string, number> = { g: 1, oz: 28.3495, lb: 453.592, cup: 240, tbsp: 15, tsp: 5, ml: 1 };
 export const unitsFor = (b: FoodBase): string[] =>
   b.per === '100g'
-    ? ['oz', 'g', 'lb', 'cup', 'tbsp', ...(b.gramsPerServing ? ['serving'] : [])]
-    : ['serving', ...(b.gramsPerServing ? ['oz', 'g'] : [])];
+    ? ['oz', 'g', 'ml', 'lb', 'cup', 'tbsp', 'tsp', ...(b.gramsPerServing ? ['serving'] : [])]
+    : ['serving', ...(b.gramsPerServing ? ['oz', 'g', 'ml'] : [])];
 export const defaultUnit = (b: FoodBase) => (b.per === '100g' ? 'oz' : 'serving');
 
 /** Scales a base food to an amount + unit → final totals. */
@@ -145,6 +145,12 @@ export const GENERIC: FoodBase[] = [
   { name: 'String cheese', per: 'serving', cal: 80, p: 7, c: 1, f: 6, gramsPerServing: 28 },
   { name: 'Cream cheese', per: '100g', cal: 342, p: 6, c: 4, f: 34 },
   { name: 'Sour cream', per: '100g', cal: 198, p: 2.4, c: 4.6, f: 19 },
+  { name: 'Heavy cream', per: '100g', cal: 340, p: 2.8, c: 2.8, f: 36, sugar: 2.9 },
+  { name: 'Half and half', per: '100g', cal: 131, p: 3.1, c: 4.3, f: 11, sugar: 4.3 },
+  { name: 'Light cream', per: '100g', cal: 195, p: 2.7, c: 3.7, f: 19 },
+  { name: 'Coffee creamer, liquid', per: '100g', cal: 135, p: 1, c: 14, f: 8 },
+  { name: 'Evaporated milk', per: '100g', cal: 135, p: 6.8, c: 10, f: 7.6 },
+  { name: 'Coconut milk, canned', per: '100g', cal: 230, p: 2.3, c: 6, f: 24 },
   // Grains & carbs
   { name: 'Quinoa, cooked', per: '100g', cal: 120, p: 4.4, c: 21, f: 1.9 },
   { name: 'Couscous, cooked', per: '100g', cal: 112, p: 3.8, c: 23, f: 0.2 },
@@ -246,6 +252,16 @@ export const GENERIC: FoodBase[] = [
   { name: 'Almond butter', per: 'serving', cal: 98, p: 3.4, c: 3, f: 9, gramsPerServing: 16 },
   { name: 'Mayonnaise', per: 'serving', cal: 94, p: 0, c: 0, f: 10, gramsPerServing: 13 },
   { name: 'Coconut oil', per: 'serving', cal: 121, p: 0, c: 0, f: 14, gramsPerServing: 14 },
+  // Cooking oils (per 100g; ~884 cal, all fat). Use tbsp/tsp/ml for normal amounts.
+  { name: 'Vegetable oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Canola oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Olive oil, extra virgin', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Sesame oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Avocado oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Peanut oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Corn oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Sunflower oil', per: '100g', cal: 884, p: 0, c: 0, f: 100 },
+  { name: 'Coconut oil (jar)', per: '100g', cal: 862, p: 0, c: 0, f: 100 },
   // Snacks & sweets
   { name: 'Potato chips', per: 'serving', cal: 160, p: 2, c: 15, f: 10, gramsPerServing: 28 },
   { name: 'Tortilla chips', per: 'serving', cal: 140, p: 2, c: 19, f: 7, gramsPerServing: 28 },

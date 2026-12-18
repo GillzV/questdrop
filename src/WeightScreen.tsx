@@ -26,12 +26,13 @@ const dateLong = (t: number) => new Date(t).toLocaleDateString(undefined, { mont
 const dateShort = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const projFmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-// Least-squares slope of weight over time → lb/week (negative = losing). Needs 2+ weigh-ins over 4+ days.
+// Least-squares slope of weight over time → lb/week (negative = losing). Needs 2+ weigh-ins
+// spanning at least ~1.5 days (so a morning→evening pair on different days still counts).
 function weeklyRate(entries: WeightEntry[]): number | null {
   if (entries.length < 2) return null;
   const pts = [...entries].sort((a, b) => a.at - b.at);
   const spanDays = (pts[pts.length - 1].at - pts[0].at) / 864e5;
-  if (spanDays < 4) return null;
+  if (spanDays < 1.5) return null;
   const xs = pts.map((e) => (e.at - pts[0].at) / 864e5); // days
   const ys = pts.map((e) => e.lb);
   const n = xs.length;

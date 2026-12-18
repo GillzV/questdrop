@@ -185,6 +185,126 @@ function LogExercise({ visible, day, onClose }: { visible: boolean; day: string;
   );
 }
 
+type Ingredient = { id: string; base: FoodBase; amount: number; unit: string };
+function RecipeBuilder({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const st = useStore();
+  const [name, setName] = useState('');
+  const [items, setItems] = useState<Ingredient[]>([]);
+  const [servings, setServings] = useState(1);
+  const [q, setQ] = useState('');
+  const [share, setShare] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [mName, setMName] = useState('');
+  const [mMac, setMMac] = useState({ cal: '', p: '', c: '', f: '' });
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (visible) { setName(''); setItems([]); setServings(1); setQ(''); setShare(false); setManual(false); setMName(''); setMMac({ cal: '', p: '', c: '', f: '' }); } }, [visible]);
+
+  const addBase = (b: FoodBase) => { setItems((r) => [...r, { id: rid(), base: b, amount: defaultUnit(b) === 'serving' ? 1 : 100, unit: defaultUnit(b) }]); setQ(''); };
+  const results = q.trim()
+    ? [...Object.values(st.savedFoods).filter((f) => f.name.toLowerCase().includes(q.toLowerCase())).map(savedToBase), ...searchGeneric(q)].slice(0, 10)
+    : [];
+
+  // Total across ingredients, then per serving.
+  const total = items.reduce((a, it) => {
+    const t = scale(it.base, it.amount, it.unit);
+    const k = (x?: number) => x || 0;
+    return { cal: a.cal + k(t.calories), p: a.p + k(t.protein), c: a.c + k(t.carbs), f: a.f + k(t.fat), fiber: a.fiber + k(t.fiber), sugar: a.sugar + k(t.sugar), sodium: a.sodium + k(t.sodium) };
+  }, { cal: 0, p: 0, c: 0, f: 0, fiber: 0, sugar: 0, sodium: 0 });
+  const per = (v: number) => Math.round(v / Math.max(1, servings));
+
+  const save = async () => {
+    if (!name.trim() || !items.length) return;
+    setSaving(true);
+    const micro: any = {};
+    if (total.fiber) micro.fiber = per(total.fiber);
+    if (total.sugar) micro.sugar = per(total.sugar);
+    if (total.sodium) micro.sodium = per(total.sodium);
+    const sf: SavedFood = { id: 'recipe-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50) + '-' + rid().slice(0, 4), name: name.trim(), per: 'serving', cal: per(total.cal), p: per(total.p), c: per(total.c), f: per(total.f), gramsPerServing: null, barcode: null, ...micro };
+    await st.saveMyFood(sf);
+    if (share) await st.saveGroupFood(sf);
+    setSaving(false);
+    st.showToast(share ? 'Recipe saved & shared' : 'Recipe saved to your foods');
+    onClose();
+  };
+
+  return (
+    <Sheet visible={visible} onClose={onClose} eyebrow="Recipe" title="Build a recipe" lead="Add ingredients — it totals the macros, then saves as one food you can log anytime.">
+      <Label>Recipe name</Label>
+      <Field value={name} onChangeText={setName} placeholder="e.g. My protein shake" />
+
+      <Label>Ingredients</Label>
+      {items.map((it) => {
+        const t = scale(it.base, it.amount, it.unit);
+        return (
+          <View key={it.id} style={{ backgroundColor: C.nav, padding: 10, marginBottom: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={[s.body, { flex: 1 }]}>{it.base.name}</Text>
+              <Text style={s.mut}>{t.calories} cal</Text>
+              <Pressable onPress={() => setItems((r) => r.filter((x) => x.id !== it.id))} style={{ padding: 6, marginLeft: 6 }}><Icon name="close" size={16} color={C.mut} /></Pressable>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+              <Stepper value={it.amount} step={it.unit === 'g' || it.unit === 'ml' ? 10 : 0.5} min={0} width={64} onChange={(n) => setItems((r) => r.map((x) => (x.id === it.id ? { ...x, amount: n } : x)))} />
+              <View style={{ flexDirection: 'row', gap: 4, flex: 1, flexWrap: 'wrap' }}>
+                {unitsFor(it.base).map((u) => <Chip key={u} label={u} on={it.unit === u} onPress={() => setItems((r) => r.map((x) => (x.id === it.id ? { ...x, unit: u } : x)))} />)}
+              </View>
+            </View>
+          </View>
+        );
+      })}
+
+      {/* add an ingredient by search */}
+      <Field value={q} onChangeText={setQ} placeholder="Search an ingredient to add…" />
+      {results.map((b, i) => (
+        <Pressable key={i} onPress={() => addBase(b)} style={{ flexDirection: 'row', backgroundColor: C.nav, padding: 10, marginTop: 6 }}>
+          <Text style={[s.body, { flex: 1 }]}>{b.name}</Text>
+          <Text style={s.mut}>{b.cal} cal/{b.per === '100g' ? '100g' : 'serving'}</Text>
+        </Pressable>
+      ))}
+
+      <Pressable onPress={() => setManual((v) => !v)}><Text style={[s.mut, { color: C.pink, marginTop: 8 }]}>{manual ? '▴ Close' : '＋ Add a custom ingredient (your own macros)'}</Text></Pressable>
+      {manual ? (
+        <View style={{ marginTop: 8 }}>
+          <Field value={mName} onChangeText={setMName} placeholder="Ingredient name" />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+            {(['cal', 'p', 'c', 'f'] as const).map((k) => (
+              <View key={k} style={{ flex: 1 }}>
+                <Text style={[s.mut, { fontSize: 11 }]}>{k === 'cal' ? 'Cal' : k.toUpperCase()}</Text>
+                <Field value={mMac[k]} onChangeText={(t) => setMMac({ ...mMac, [k]: t.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="0" style={{ textAlign: 'center' }} />
+              </View>
+            ))}
+          </View>
+          <Btn small title="Add ingredient" style={{ marginTop: 6, alignSelf: 'flex-start' }} onPress={() => {
+            const n = (x: string) => Math.round(parseFloat(x) || 0);
+            if (!mName.trim()) return;
+            addBase({ name: mName.trim(), per: 'serving', cal: n(mMac.cal), p: n(mMac.p), c: n(mMac.c), f: n(mMac.f), gramsPerServing: null });
+            setMName(''); setMMac({ cal: '', p: '', c: '', f: '' }); setManual(false);
+          }} />
+        </View>
+      ) : null}
+
+      {/* totals */}
+      {items.length ? (
+        <View style={{ backgroundColor: C.deep, padding: 12, marginTop: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={[s.body, { flex: 1 }]}>Makes</Text>
+            <Stepper value={servings} step={1} min={1} width={60} onChange={(n) => setServings(Math.max(1, Math.round(n)))} />
+            <Text style={[s.mut, { marginLeft: 8 }]}>serving{servings === 1 ? '' : 's'}</Text>
+          </View>
+          <Text style={{ fontFamily: F.cond, fontSize: 24, color: C.ink, marginTop: 8 }}>{per(total.cal)} cal<Text style={{ fontSize: 13, color: C.mut }}> per serving</Text></Text>
+          <Text style={s.mut}>P {per(total.p)} · C {per(total.c)} · F {per(total.f)}{total.fiber ? ` · Fiber ${per(total.fiber)}` : ''} · whole recipe {Math.round(total.cal)} cal</Text>
+        </View>
+      ) : null}
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
+        <Switch value={share} onValueChange={setShare} trackColor={{ true: C.pink, false: C.line }} thumbColor="#fff" />
+        <Text style={s.body}>Share with the group too</Text>
+      </View>
+      <Btn title={saving ? 'Saving…' : 'Save recipe'} kind="pink" disabled={saving || !name.trim() || !items.length} style={{ marginTop: 10 }} onPress={save} />
+      <Text style={[s.mut, { marginTop: 6 }]}>Saved recipes show up in search under your foods — add them to any meal like a normal food.</Text>
+    </Sheet>
+  );
+}
+
 function ScanReview({ items, meal, day, onClose }: { items: ScannedItem[] | null; meal: FoodEntry['meal']; day: string; onClose: (added: boolean) => void }) {
   const st = useStore();
   const [rows, setRows] = useState<ScannedItem[]>([]);
@@ -301,6 +421,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
   const [aiBusy, setAiBusy] = useState(false);
   const [aiErr, setAiErr] = useState('');
   const [scanned, setScanned] = useState<ScannedItem[] | null>(null);
+  const [recipe, setRecipe] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const runMealScan = async () => {
@@ -387,7 +508,10 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
             <Field value={q} onChangeText={setQ} placeholder="e.g. chicken breast, banana…" style={{ flex: 1 }} />
             <Btn title="Barcode" kind="pink" onPress={() => setScan(true)} />
           </View>
-          <Btn title={aiBusy ? 'Scanning meal…' : '📷 Scan a meal with AI'} disabled={aiBusy} style={{ marginTop: 8 }} onPress={runMealScan} />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <Btn title={aiBusy ? 'Scanning…' : '📷 Scan meal (AI)'} disabled={aiBusy} style={{ flex: 1 }} onPress={runMealScan} />
+            <Btn title="🍲 Recipe" style={{ flex: 1 }} onPress={() => setRecipe(true)} />
+          </View>
           {aiErr ? <Text style={[s.err, { marginTop: 4 }]}>{aiErr}</Text> : null}
           {searching ? <ActivityIndicator color={C.pink} style={{ marginTop: 10 }} /> : null}
           {savedMatches.length ? <Text style={s.sec}>YOUR FOODS</Text> : null}
@@ -440,6 +564,7 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
       <Btn title={`Add ${totals.calories} cal`} kind="pink" onPress={add} />
       <Scanner visible={scan} onClose={() => setScan(false)} onCode={onCode} />
       <ScanReview items={scanned} meal={meal} day={day} onClose={(added) => { setScanned(null); if (added) onClose(); }} />
+      <RecipeBuilder visible={recipe} onClose={() => setRecipe(false)} />
     </Sheet>
   );
 }

@@ -57,6 +57,7 @@ type Store = {
   deleteWorkout: (id: string) => Promise<void>;
   addFood: (f: FoodEntry, savedBase?: SavedFood | null) => Promise<void>;
   saveGroupFood: (b: SavedFood) => Promise<void>;
+  saveMyFood: (b: SavedFood) => Promise<void>;
   deleteGroupFood: (id: string) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
   deleteSavedFood: (id: string) => Promise<void>;
@@ -514,6 +515,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       await api.putSteps(uid, { id: day, day, count: Math.max(0, Math.round(count)), source, at: Date.now() }).catch(fail);
     },
     async saveGroupFood(b) { if (code) await api.put(code, 'foods', { ...b, by: uid! }).catch(fail); },
+    async saveMyFood(b) { if (uid) await api.putFood(uid, 'foods', b).catch(fail); },
     async deleteGroupFood(id) { if (code) await api.del(code, 'foods', id).catch(fail); },
 
     isAdmin,

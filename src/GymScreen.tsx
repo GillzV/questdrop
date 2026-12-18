@@ -68,7 +68,7 @@ function ExercisePicker({ visible, onClose, onPick }: { visible: boolean; onClos
   );
 }
 
-function LogTab() {
+function LogTab({ edit, onDoneEdit }: { edit?: Workout | null; onDoneEdit?: () => void }) {
   const st = useStore();
   const unit = st.profile?.unit || 'lb';
   const [sets, setSets] = useState<WorkoutSet[]>([]);
@@ -79,10 +79,25 @@ function LogTab() {
   const [pr, setPr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editAt, setEditAt] = useState<number | null>(null);
   useEffect(() => {
     AsyncStorage.getItem(DRAFT).then((v) => { if (v) { const d = JSON.parse(v); setSets(d.sets || []); setNote(d.note || ''); setStarted(d.started || null); } }).catch(() => {});
   }, []);
-  useEffect(() => { AsyncStorage.setItem(DRAFT, JSON.stringify({ sets, note, started })).catch(() => {}); }, [sets, note, started]);
+  // Load a past workout for editing (weights converted to the current unit).
+  useEffect(() => {
+    if (!edit) return;
+    setEditId(edit.id); setEditAt(edit.at);
+    setSets(edit.sets.map((x) => ({ ...x, weight: Math.round(toUnit(x.weight, edit.unit, unit) * 10) / 10 })));
+    setNote(edit.note || ''); setPr(!!edit.pr); setImg(edit.img || ''); setStarted(edit.at); setErr('');
+  }, [edit]);
+  const cancelEdit = () => {
+    setEditId(null); setEditAt(null); setPr(false); setImg(''); setErr('');
+    AsyncStorage.getItem(DRAFT).then((v) => { const d = v ? JSON.parse(v) : {}; setSets(d.sets || []); setNote(d.note || ''); setStarted(d.started || null); }).catch(() => { setSets([]); setNote(''); setStarted(null); });
+    onDoneEdit?.();
+  };
+  // Persist the in-progress NEW workout as a draft — but never while editing an old one.
+  useEffect(() => { if (!editId) AsyncStorage.setItem(DRAFT, JSON.stringify({ sets, note, started })).catch(() => {}); }, [sets, note, started, editId]);
 
   // Last time you did each exercise, to prefill weight/reps.
   const last = useMemo(() => {
@@ -103,8 +118,14 @@ function LogTab() {
 
   return (
     <>
+      {editId ? (
+        <View style={{ backgroundColor: C.nav, borderLeftWidth: 3, borderLeftColor: C.pink, padding: 10, marginBottom: 10, flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[s.body, { flex: 1, color: C.pink, fontFamily: F.condB }]}>EDITING {editAt ? fmtDay(editAt).toUpperCase() : ''} — add sets or change values, then save</Text>
+          <Btn small title="Cancel" onPress={cancelEdit} />
+        </View>
+      ) : null}
       <View style={[s.row, { alignItems: 'center', marginBottom: 10 }]}>
-        <Text style={[s.mut, { flex: 1 }]}>{started ? `Started ${fmtTime(started)} · ${sets.length} sets · ${Math.round(volume).toLocaleString()} ${unit}` : 'Add an exercise to start a workout.'}</Text>
+        <Text style={[s.mut, { flex: 1 }]}>{started ? `${editId ? 'Workout' : 'Started'} ${fmtTime(started)} · ${sets.length} sets · ${Math.round(volume).toLocaleString()} ${unit}` : 'Add an exercise to start a workout.'}</Text>
         <Segmented value={unit} options={[['lb', 'lb'], ['kg', 'kg']]} onChange={(u) => st.saveProfile({ unit: u })} />
       </View>
       {exercises.map((ex) => (
@@ -137,17 +158,17 @@ function LogTab() {
           {err ? <Text style={s.err}>{err}</Text> : null}
 
           <View style={[s.row, { marginTop: 10 }]}>
-            <Btn title={busy ? 'Saving…' : 'Finish & save workout'} kind="pink" disabled={busy} style={{ flex: 1 }} onPress={async () => {
+            <Btn title={busy ? 'Saving…' : editId ? 'Save changes' : 'Finish & save workout'} kind="pink" disabled={busy} style={{ flex: 1 }} onPress={async () => {
               setBusy(true); setErr('');
-              const w: Workout = { id: rid(), by: st.uid!, at: started || Date.now(), unit, sets: sets.filter((x) => x.reps > 0), note: note.trim(), ...(img ? { img } : {}), ...(pr ? { pr: true } : {}) };
+              const w: Workout = { id: editId || rid(), by: st.uid!, at: editAt || started || Date.now(), unit, sets: sets.filter((x) => x.reps > 0), note: note.trim(), ...(img ? { img } : {}), ...(pr ? { pr: true } : {}) };
               try {
                 await st.saveWorkout(w);
-                setSets([]); setNote(''); setStarted(null); setImg(''); setPr(false);
-                st.showToast(pr ? 'PR logged 🏆' : 'Workout saved 💪');
+                if (editId) { st.showToast('Workout updated ✓'); cancelEdit(); }
+                else { setSets([]); setNote(''); setStarted(null); setImg(''); setPr(false); st.showToast(pr ? 'PR logged 🏆' : 'Workout saved 💪'); }
               } catch { setErr('Save failed — check your connection and try again.'); }
               setBusy(false);
             }} />
-            <Btn kind="bad" title="Discard" disabled={busy} onPress={() => { setSets([]); setNote(''); setStarted(null); setImg(''); setPr(false); }} />
+            <Btn kind="bad" title={editId ? 'Cancel' : 'Discard'} disabled={busy} onPress={() => (editId ? cancelEdit() : (setSets([]), setNote(''), setStarted(null), setImg(''), setPr(false)))} />
           </View>
         </>
       ) : null}
@@ -156,7 +177,7 @@ function LogTab() {
   );
 }
 
-function HistoryTab() {
+function HistoryTab({ onEdit }: { onEdit?: (w: Workout) => void }) {
   const st = useStore();
   const [who, setWho] = useState<'me' | 'all'>('me');
   const [sure, setSure] = useState<string | null>(null);
@@ -184,8 +205,13 @@ function HistoryTab() {
               );
             })}
             {w.img ? <Pressable onPress={() => setViewImg(w.img!)} style={{ marginTop: 8 }}><Image source={{ uri: w.img }} style={{ width: '100%', height: 200 }} resizeMode="cover" /></Pressable> : null}
-            {w.by === st.uid ? <Btn small kind="bad" style={{ marginTop: 8, alignSelf: 'flex-start' }} title={sure === w.id ? 'Tap again' : 'Delete'}
-              onPress={() => { if (sure !== w.id) { setSure(w.id); return; } st.deleteWorkout(w.id); }} /> : null}
+            {w.by === st.uid ? (
+              <View style={[s.row, { gap: 6, marginTop: 8 }]}>
+                <Btn small title="Edit / add sets" onPress={() => onEdit?.(w)} />
+                <Btn small kind="bad" title={sure === w.id ? 'Tap again' : 'Delete'}
+                  onPress={() => { if (sure !== w.id) { setSure(w.id); return; } st.deleteWorkout(w.id); }} />
+              </View>
+            ) : null}
           </Card>
         );
       })}
@@ -337,10 +363,13 @@ function PlansTab() {
 
 export function GymScreen({ onBack }: { onBack: () => void }) {
   const [tab, setTab] = useState<'log' | 'history' | 'plans' | 'boards' | 'ex'>('log');
+  const [edit, setEdit] = useState<Workout | null>(null);
   return (
     <Screen title="Gym tracker" onBack={onBack}>
       <Segmented value={tab} options={[['log', 'Log'], ['history', 'History'], ['plans', 'Plans'], ['boards', 'Board'], ['ex', 'Exercises']]} onChange={setTab} />
-      {tab === 'log' ? <LogTab /> : tab === 'history' ? <HistoryTab /> : tab === 'plans' ? <PlansTab /> : tab === 'boards' ? <GymBoards /> : <ExercisesTab />}
+      {tab === 'log' ? <LogTab edit={edit} onDoneEdit={() => setEdit(null)} />
+        : tab === 'history' ? <HistoryTab onEdit={(w) => { setEdit(w); setTab('log'); }} />
+        : tab === 'plans' ? <PlansTab /> : tab === 'boards' ? <GymBoards /> : <ExercisesTab />}
     </Screen>
   );
 }

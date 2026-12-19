@@ -4,7 +4,8 @@ import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { useStore } from './store';
 import { C, F } from './theme';
 import { WeightEntry } from './types';
-import { Btn, Card, Field, Label, Screen, Segmented, Sheet, s } from './ui';
+import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, s } from './ui';
+import { CATALOG, DEFAULT_PICKS, buildDay, portion, catLabel, Cat } from './mealplan';
 
 const GREENL = C.ok; // progress accent, on-theme
 
@@ -53,6 +54,7 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
   const [logOpen, setLogOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [tab, setTab] = useState<'overview' | 'progress'>('overview');
+  const [mealOpen, setMealOpen] = useState(false);
 
   // Entries, newest first (how the API returns them).
   const entries = useMemo<WeightEntry[]>(() => Object.values(st.weights).sort((a, b) => b.at - a.at), [st.weights]);
@@ -111,6 +113,23 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
   const activeRate = p?.planRate ?? (customCal != null ? customRate : null); // for the on-track tracker
   const paceDate = projDate(pace != null ? -pace : null); // pace negative when losing
 
+  // Macro targets (shared by Progress tab + meal planner).
+  const macroCalTop = p?.planRate ? plan(p.planRate)?.target ?? null : customCal ?? plan1?.target ?? maintain ?? null;
+  const refLbTop = goalLb ?? currentLb ?? null;
+  const macrosTop = macroCalTop != null && refLbTop != null ? macroPlan(macroCalTop, refLbTop) : null;
+
+  if (mealOpen) {
+    return (
+      <MealPlanScreen
+        onBack={() => setMealOpen(false)}
+        target={macrosTop}
+        cal={macroCalTop}
+        picks={p?.mealPicks ?? DEFAULT_PICKS}
+        onSavePicks={(ids) => st.saveProfile({ mealPicks: ids })}
+      />
+    );
+  }
+
   return (
     <Screen
       title="Weight"
@@ -136,8 +155,9 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
           unit={U}
           currentLb={currentLb}
           goalLb={goalLb}
-          macroCal={p?.planRate ? plan(p.planRate)?.target ?? null : customCal ?? plan1?.target ?? maintain ?? null}
+          macroCal={macroCalTop}
           onLog={() => setLogOpen(true)}
+          onBuildMeals={macrosTop ? () => setMealOpen(true) : null}
         />
       ) : (
       <>
@@ -376,8 +396,8 @@ function macroPlan(targetCal: number, refLb: number) {
   return { proteinG, carbG, fatG };
 }
 
-function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog }: {
-  entries: WeightEntry[]; unit: 'lb' | 'kg'; currentLb: number | null; goalLb: number | null; macroCal: number | null; onLog: () => void;
+function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog, onBuildMeals }: {
+  entries: WeightEntry[]; unit: 'lb' | 'kg'; currentLb: number | null; goalLb: number | null; macroCal: number | null; onLog: () => void; onBuildMeals: (() => void) | null;
 }) {
   const [mode, setMode] = useState<'day' | 'week' | 'month'>('week');
   const U = unit;
@@ -462,6 +482,9 @@ function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog }: {
             High protein (~0.9 g per lb of your goal weight) protects muscle while you're in a deficit. Fat is held near a healthy floor (~0.35 g/lb) and carbs fuel your training with whatever calories are left. These scale to your goal weight — not your current weight — so the protein target stays sensible. Estimates, not medical advice.
           </Text>
           <MicroTargets cal={macroCal!} />
+          {onBuildMeals ? (
+            <Btn title="🍽  Build meals that fit these macros" kind="line" onPress={onBuildMeals} style={{ marginTop: 14 }} />
+          ) : null}
         </Card>
       )}
 
@@ -521,6 +544,157 @@ function MacroRow({ label, g, cal, tot, color }: { label: string; g: number; cal
       <View style={{ height: 8, backgroundColor: C.deep, borderRadius: 5, overflow: 'hidden' }}>
         <View style={{ width: `${Math.min(100, pct)}%`, height: 8, backgroundColor: color }} />
       </View>
+    </View>
+  );
+}
+
+/* ---------- Meal / diet planner ---------- */
+const MACRO_COL: Record<Cat, string> = { protein: C.ok, carb: C.warn, fat: '#8ec5ff', veg: '#7fd8a6' };
+
+function MealPlanScreen({ onBack, target, cal, picks, onSavePicks }: {
+  onBack: () => void;
+  target: { proteinG: number; carbG: number; fatG: number } | null;
+  cal: number | null;
+  picks: string[];
+  onSavePicks: (ids: string[]) => void;
+}) {
+  const [sel, setSel] = useState<string[]>(picks);
+  const [shuffle, setShuffle] = useState(0);
+
+  const toggle = (id: string) => {
+    const next = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id];
+    setSel(next);
+    onSavePicks(next);
+  };
+
+  const tgt = target ? { p: target.proteinG, c: target.carbG, f: target.fatG } : null;
+  const day = useMemo(() => (tgt ? buildDay(tgt, sel, shuffle) : null), [tgt?.p, tgt?.c, tgt?.f, sel, shuffle]);
+
+  // Split the day's portions across 3 meals (veg into the last two).
+  const meals = useMemo(() => {
+    if (!day) return null;
+    const m: { food: typeof day.items[0]['food']; grams: number }[][] = [[], [], []];
+    for (const it of day.items) {
+      if (it.food.cat === 'veg') {
+        const h = Math.round(it.grams / 2 / 5) * 5;
+        m[1].push({ food: it.food, grams: h }); m[2].push({ food: it.food, grams: it.grams - h });
+      } else {
+        const t = Math.round(it.grams / 3 / 5) * 5;
+        m[0].push({ food: it.food, grams: t }); m[1].push({ food: it.food, grams: t }); m[2].push({ food: it.food, grams: it.grams - 2 * t });
+      }
+    }
+    return m.map((list) => {
+      const mt = list.reduce((a, x) => { const k = x.grams / 100; a.cal += x.food.cal * k; a.p += x.food.p * k; a.c += x.food.c * k; a.f += x.food.f * k; return a; }, { cal: 0, p: 0, c: 0, f: 0 });
+      return { list, mt };
+    });
+  }, [day]);
+
+  const cats: Cat[] = ['protein', 'carb', 'veg', 'fat'];
+
+  return (
+    <Screen title="Meal plan" onBack={onBack}>
+      {tgt == null ? (
+        <Card style={{ borderLeftColor: C.warn }}>
+          <Text style={s.body}>Set a goal weight and pick a calorie plan in the Weight → Overview tab first. Then I can build meals that hit your protein, carb and fat targets.</Text>
+        </Card>
+      ) : (
+        <>
+          <Card style={{ borderLeftColor: C.pink }}>
+            <Text style={s.sec}>YOUR TARGET · ~{Math.round(cal!)} CAL</Text>
+            <Text style={s.body}>
+              <Text style={{ color: C.ok, fontWeight: '700' }}>{tgt.p}g protein</Text> · <Text style={{ color: C.warn, fontWeight: '700' }}>{tgt.c}g carbs</Text> · <Text style={{ color: '#8ec5ff', fontWeight: '700' }}>{tgt.f}g fat</Text>
+            </Text>
+          </Card>
+
+          {/* preference pickers */}
+          <Label hint="tap to include — I only use these">Foods you like</Label>
+          {cats.map((cat) => (
+            <View key={cat} style={{ marginBottom: 8 }}>
+              <Text style={{ color: MACRO_COL[cat], fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginBottom: 6 }}>{catLabel[cat].toUpperCase()}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {CATALOG.filter((f) => f.cat === cat).map((f) => (
+                  <Chip key={f.id} label={f.name} on={sel.includes(f.id)} onPress={() => toggle(f.id)} />
+                ))}
+              </View>
+            </View>
+          ))}
+
+          <Btn title="🔀  Generate a new day" kind="pink" onPress={() => setShuffle((v) => v + 1)} style={{ marginTop: 10 }} />
+
+          {/* fitted day */}
+          {day && day.items.length ? (
+            <>
+              <Label>A day that fits your macros</Label>
+              {(['protein', 'carb', 'fat', 'veg'] as Cat[]).map((cat) => {
+                const list = day.items.filter((it) => it.food.cat === cat);
+                if (!list.length) return null;
+                return (
+                  <View key={cat} style={{ marginBottom: 6 }}>
+                    <Text style={{ color: MACRO_COL[cat], fontFamily: F.condB, fontSize: 12, letterSpacing: 1, marginTop: 6, marginBottom: 4 }}>{catLabel[cat].toUpperCase()}</Text>
+                    {list.map((it) => {
+                      const k = it.grams / 100;
+                      return (
+                        <View key={it.food.id} style={{ flexDirection: 'row', justifyContent: 'space-between', backgroundColor: C.nav, padding: 10, marginBottom: 4 }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[s.body, { fontWeight: '700' }]}>{it.food.name}</Text>
+                            <Text style={s.mut}>{portion(it)}</Text>
+                          </View>
+                          <Text style={[s.mut, { textAlign: 'right' }]}>{Math.round(it.food.cal * k)} cal{'\n'}P{Math.round(it.food.p * k)} C{Math.round(it.food.c * k)} F{Math.round(it.food.f * k)}</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                );
+              })}
+
+              {/* totals vs target */}
+              <Card style={{ borderLeftColor: GREENL }}>
+                <Text style={s.sec}>DAY TOTAL</Text>
+                <FitRow label="Calories" v={day.totals.cal} t={cal!} unit="" />
+                <FitRow label="Protein" v={day.totals.p} t={tgt.p} unit="g" color={C.ok} />
+                <FitRow label="Carbs" v={day.totals.c} t={tgt.c} unit="g" color={C.warn} />
+                <FitRow label="Fat" v={day.totals.f} t={tgt.f} unit="g" color="#8ec5ff" />
+                <Text style={[s.mut, { marginTop: 8 }]}>Fiber ≈ {Math.round(day.totals.fiber)} g. Portions are rounded, so totals land close to — not exactly on — target. Tweak a chip or regenerate to shift the mix.</Text>
+              </Card>
+
+              {/* 3-meal split */}
+              {meals ? (
+                <>
+                  <Label>Split into 3 meals</Label>
+                  {meals.map((m, i) => (
+                    <View key={i} style={{ backgroundColor: C.nav, padding: 12, marginBottom: 6, borderLeftWidth: 3, borderLeftColor: C.pink }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                        <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 16 }}>MEAL {i + 1}</Text>
+                        <Text style={s.mut}>{Math.round(m.mt.cal)} cal · P{Math.round(m.mt.p)} C{Math.round(m.mt.c)} F{Math.round(m.mt.f)}</Text>
+                      </View>
+                      {m.list.filter((x) => x.grams >= 5).map((x) => (
+                        <Text key={x.food.id} style={s.body}>• {x.food.name} — {x.grams} g</Text>
+                      ))}
+                    </View>
+                  ))}
+                  <Text style={[s.mut, { marginBottom: 12 }]}>Move foods between meals however you like — the day's totals stay the same. Not medical advice.</Text>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <Card style={{ borderLeftColor: C.warn }}><Text style={s.body}>Pick at least one protein and one carb above, then generate.</Text></Card>
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function FitRow({ label, v, t, unit, color }: { label: string; v: number; t: number; unit: string; color?: string }) {
+  const diff = Math.round(v - t);
+  const close = Math.abs(diff) <= Math.max(5, t * 0.08);
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
+      <Text style={[s.body, { color: color ?? C.ink, fontWeight: '700' }]}>{label}</Text>
+      <Text style={s.body}>
+        {Math.round(v)}{unit} <Text style={s.mut}>/ {Math.round(t)}{unit}</Text>{'  '}
+        <Text style={{ color: close ? C.ok : C.warn, fontWeight: '700' }}>{diff === 0 ? '✓' : (diff > 0 ? '+' : '') + diff + unit}</Text>
+      </Text>
     </View>
   );
 }

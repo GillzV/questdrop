@@ -106,6 +106,7 @@ export type Profile = {
   activity?: number | null; // TDEE activity multiplier (1.2 sedentary … 1.725 very active)
   planRate?: number | null; // chosen weight-loss plan in lb/week (1 or 2); null = none picked
   customCal?: number | null; // custom daily calorie target for the no-floor "visualize" plan
+  mealPicks?: string[]; // meal-planner: foods you like (CATALOG ids) to build diets from
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

@@ -52,6 +52,7 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
 
   const [logOpen, setLogOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [tab, setTab] = useState<'overview' | 'progress'>('overview');
 
   // Entries, newest first (how the API returns them).
   const entries = useMemo<WeightEntry[]>(() => Object.values(st.weights).sort((a, b) => b.at - a.at), [st.weights]);
@@ -120,6 +121,26 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
         </Pressable>
       }
     >
+      {/* ---- tab toggle ---- */}
+      <View style={{ marginBottom: 12 }}>
+        <Segmented
+          value={tab}
+          options={[['overview', 'Overview'], ['progress', 'Progress']]}
+          onChange={setTab}
+        />
+      </View>
+
+      {tab === 'progress' ? (
+        <ProgressTab
+          entries={entries}
+          unit={U}
+          currentLb={currentLb}
+          goalLb={goalLb}
+          macroCal={p?.planRate ? plan(p.planRate)?.target ?? null : customCal ?? plan1?.target ?? maintain ?? null}
+          onLog={() => setLogOpen(true)}
+        />
+      ) : (
+      <>
       {/* ---- hero stat card (app dark theme) ---- */}
       <View style={{ backgroundColor: C.nav, borderTopWidth: 3, borderTopColor: C.pink, padding: 14, marginBottom: 12 }}>
         <Text style={{ fontFamily: F.condB, fontSize: 13, color: C.mut, letterSpacing: 1 }}>
@@ -288,10 +309,178 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
           <Text style={s.body}>No weigh-ins yet. Tap “Log today's weight” to start — your first entry sets your starting weight (you can change it in Setup).</Text>
         </Card>
       )}
+      </>
+      )}
 
       <LogSheet visible={logOpen} onClose={() => setLogOpen(false)} unit={U} last={currentLb} />
       <SetupSheet visible={setupOpen} onClose={() => setSetupOpen(false)} />
     </Screen>
+  );
+}
+
+/* ---------- Progress tab: period summaries, breakdown, macro targets ---------- */
+
+// Change from the earliest weigh-in inside a rolling window up to `now`.
+function changeOver(entries: WeightEntry[], days: number): { change: number; from: number; span: number } | null {
+  if (!entries.length) return null;
+  const now = entries[0].at; // newest entry time
+  const cur = entries[0].lb;
+  const cutoff = now - days * 864e5;
+  const inWin = entries.filter((e) => e.at >= cutoff); // newest-first
+  if (inWin.length < 2) return null;
+  const base = inWin[inWin.length - 1]; // oldest inside window
+  const span = (now - base.at) / 864e5;
+  if (span < 0.5) return null;
+  return { change: cur - base.lb, from: base.lb, span };
+}
+
+// Bucket entries by day / week (Mon start) / month; newest-first list of {label, lb, at}.
+function buckets(entries: WeightEntry[], mode: 'day' | 'week' | 'month') {
+  const key = (t: number) => {
+    const d = new Date(t);
+    if (mode === 'day') return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    if (mode === 'month') return `${d.getFullYear()}-${d.getMonth()}`;
+    const day = (d.getDay() + 6) % 7; // 0 = Monday
+    const mon = new Date(d); mon.setDate(d.getDate() - day); mon.setHours(0, 0, 0, 0);
+    return `w${mon.getFullYear()}-${mon.getMonth()}-${mon.getDate()}`;
+  };
+  const label = (t: number) => {
+    const d = new Date(t);
+    if (mode === 'month') return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    if (mode === 'week') {
+      const day = (d.getDay() + 6) % 7;
+      const mon = new Date(d); mon.setDate(d.getDate() - day);
+      const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+      return `${mon.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}–${sun.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+    }
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  };
+  // entries are newest-first; take the LATEST weigh-in in each bucket as its weight.
+  const seen = new Map<string, { label: string; lb: number; at: number }>();
+  for (const e of entries) {
+    const k = key(e.at);
+    if (!seen.has(k)) seen.set(k, { label: label(e.at), lb: e.lb, at: e.at });
+  }
+  return [...seen.values()].sort((a, b) => b.at - a.at);
+}
+
+// Science-based macro targets for losing fat while keeping muscle.
+// Protein & fat are anchored to GOAL weight (or current if no goal) so they aren't
+// inflated by body fat; carbs fill the rest of the calorie target.
+function macroPlan(targetCal: number, refLb: number) {
+  const proteinG = Math.round(refLb * 0.9); // ~0.9 g/lb goal weight — muscle-sparing in a deficit
+  let fatG = Math.round(refLb * 0.35); // ~0.35 g/lb — hormonal floor
+  let carbCal = targetCal - proteinG * 4 - fatG * 9;
+  if (carbCal < 0) { fatG = Math.max(Math.round((targetCal - proteinG * 4) / 9), 20); carbCal = targetCal - proteinG * 4 - fatG * 9; }
+  const carbG = Math.max(0, Math.round(carbCal / 4));
+  return { proteinG, carbG, fatG };
+}
+
+function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog }: {
+  entries: WeightEntry[]; unit: 'lb' | 'kg'; currentLb: number | null; goalLb: number | null; macroCal: number | null; onLog: () => void;
+}) {
+  const [mode, setMode] = useState<'day' | 'week' | 'month'>('week');
+  const U = unit;
+  const periods: [number, string][] = [[14, '14 days'], [30, '30 days'], [90, '90 days']];
+  const list = useMemo(() => buckets(entries, mode), [entries, mode]);
+  const refLb = goalLb ?? currentLb ?? null;
+  const macros = macroCal != null && refLb != null ? macroPlan(macroCal, refLb) : null;
+
+  if (entries.length < 2) {
+    return (
+      <>
+        <Card><Text style={s.body}>Log a few weigh-ins and your 14, 30 and 90-day progress, a daily/weekly/monthly breakdown, and macro targets will show up here.</Text></Card>
+        <Btn title="＋  Log today's weight" kind="pink" onPress={onLog} style={{ marginTop: 8 }} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      {/* period summary cards */}
+      <Label>Progress</Label>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {periods.map(([d, lbl]) => {
+          const r = changeOver(entries, d);
+          const lost = r ? -r.change : null; // + = lost
+          const perWk = r && r.span >= 1 ? (-r.change / r.span) * 7 : null;
+          return (
+            <View key={d} style={{ flex: 1, backgroundColor: C.nav, borderTopWidth: 3, borderTopColor: C.pink, padding: 12 }}>
+              <Text style={{ fontFamily: F.condB, fontSize: 12, color: C.mut, letterSpacing: 1 }}>{lbl.toUpperCase()}</Text>
+              {r == null ? (
+                <Text style={[s.mut, { marginTop: 6 }]}>Not enough data</Text>
+              ) : (
+                <>
+                  <Text style={{ fontFamily: F.cond, fontSize: 28, lineHeight: 30, marginTop: 4, color: lost! > 0 ? C.ok : lost! < 0 ? C.bad : C.mut }}>
+                    {lost! > 0 ? '▼' : lost! < 0 ? '▲' : '±'}{fmt(Math.abs(toDisp(lost!, U)), 1)}
+                    <Text style={{ fontFamily: F.condB, fontSize: 13, color: C.mut }}> {U}</Text>
+                  </Text>
+                  <Text style={s.mut}>{perWk != null ? `${fmt(Math.abs(toDisp(perWk, U)), 1)} ${U}/wk` : `over ${Math.round(r.span)}d`}</Text>
+                </>
+              )}
+            </View>
+          );
+        })}
+      </View>
+
+      {/* breakdown list with day / week / month toggle */}
+      <Label hint="your choice">Breakdown</Label>
+      <Segmented value={mode} options={[['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']]} onChange={setMode} />
+      <View style={{ marginTop: 8 }}>
+        {list.map((b, i) => {
+          const prev = list[i + 1];
+          const diff = prev ? b.lb - prev.lb : null; // vs older bucket
+          return (
+            <View key={b.at} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.nav, padding: 12, marginBottom: 6 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: C.ink, fontWeight: '700', fontSize: 16 }}>{fmt(toDisp(b.lb, U), 1)} {U}</Text>
+                <Text style={s.mut}>{b.label}</Text>
+              </View>
+              {diff != null ? (
+                <Text style={{ color: diff < 0 ? C.ok : diff > 0 ? C.bad : C.mut, fontWeight: '700', fontSize: 15 }}>
+                  {diff === 0 ? '±0' : (diff < 0 ? '▼ ' : '▲ ') + fmt(Math.abs(toDisp(diff, U)), 1) + ' ' + U}
+                </Text>
+              ) : <Text style={s.mut}>start</Text>}
+            </View>
+          );
+        })}
+      </View>
+
+      {/* science-based macro targets */}
+      <Label>Suggested macros</Label>
+      {macros == null ? (
+        <Card style={{ borderLeftColor: C.warn }}>
+          <Text style={s.body}>Set a goal weight and pick a calorie plan in the Overview tab to get protein / carb / fat targets tuned for losing fat while keeping muscle.</Text>
+        </Card>
+      ) : (
+        <Card style={{ borderLeftColor: GREENL }}>
+          <Text style={s.sec}>TO LOSE FAT, KEEP MUSCLE · ~{Math.round(macroCal!)} CAL/DAY</Text>
+          <MacroRow label="Protein" g={macros.proteinG} cal={macros.proteinG * 4} tot={macroCal!} color={C.ok} />
+          <MacroRow label="Carbs" g={macros.carbG} cal={macros.carbG * 4} tot={macroCal!} color={C.warn} />
+          <MacroRow label="Fat" g={macros.fatG} cal={macros.fatG * 9} tot={macroCal!} color="#8ec5ff" />
+          <Text style={[s.mut, { marginTop: 10 }]}>
+            High protein (~0.9 g per lb of your goal weight) protects muscle while you're in a deficit. Fat is held near a healthy floor (~0.35 g/lb) and carbs fuel your training with whatever calories are left. These scale to your goal weight — not your current weight — so the protein target stays sensible. Estimates, not medical advice.
+          </Text>
+        </Card>
+      )}
+
+      <Btn title="＋  Log today's weight" kind="pink" onPress={onLog} style={{ marginTop: 12, marginBottom: 12 }} />
+    </>
+  );
+}
+
+function MacroRow({ label, g, cal, tot, color }: { label: string; g: number; cal: number; tot: number; color: string }) {
+  const pct = tot > 0 ? Math.round((cal / tot) * 100) : 0;
+  return (
+    <View style={{ marginTop: 10 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+        <Text style={[s.body, { fontWeight: '700' }]}>{label}</Text>
+        <Text style={s.body}><Text style={{ color, fontWeight: '700' }}>{g} g</Text> <Text style={s.mut}>· {cal} cal · {pct}%</Text></Text>
+      </View>
+      <View style={{ height: 8, backgroundColor: C.deep, borderRadius: 5, overflow: 'hidden' }}>
+        <View style={{ width: `${Math.min(100, pct)}%`, height: 8, backgroundColor: color }} />
+      </View>
+    </View>
   );
 }
 

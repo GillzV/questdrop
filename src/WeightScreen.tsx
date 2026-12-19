@@ -461,11 +461,52 @@ function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog }: {
           <Text style={[s.mut, { marginTop: 10 }]}>
             High protein (~0.9 g per lb of your goal weight) protects muscle while you're in a deficit. Fat is held near a healthy floor (~0.35 g/lb) and carbs fuel your training with whatever calories are left. These scale to your goal weight — not your current weight — so the protein target stays sensible. Estimates, not medical advice.
           </Text>
+          <MicroTargets cal={macroCal!} />
         </Card>
       )}
 
       <Btn title="＋  Log today's weight" kind="pink" onPress={onLog} style={{ marginTop: 12, marginBottom: 12 }} />
     </>
+  );
+}
+
+// Suggested daily micronutrient targets (adult general reference; same as the Food tracker).
+const MICRO_TARGETS: { label: string; target: string; note?: string }[] = [
+  { label: 'Fiber', target: '', note: '14 g per 1,000 cal' }, // filled from calories
+  { label: 'Sodium', target: '≤ 2,300 mg', note: 'limit' },
+  { label: 'Added sugar', target: '≤ 36 g', note: 'limit (lower is better on a cut)' },
+  { label: 'Potassium', target: '3,400 mg' },
+  { label: 'Calcium', target: '1,000 mg' },
+  { label: 'Iron', target: '18 mg' },
+  { label: 'Vitamin C', target: '90 mg' },
+  { label: 'Vitamin D', target: '20 mcg' },
+];
+function MicroTargets({ cal }: { cal: number }) {
+  const [open, setOpen] = useState(false);
+  const fiberG = Math.round((cal / 1000) * 14);
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Pressable onPress={() => setOpen((v) => !v)} hitSlop={8}>
+        <Text style={{ color: C.pink, fontFamily: F.bodyB, fontSize: 15 }}>{open ? '▴ Hide micronutrient targets' : '▾ Suggested micronutrients'}</Text>
+      </Pressable>
+      {open ? (
+        <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: C.line, paddingTop: 6 }}>
+          {MICRO_TARGETS.map((m) => {
+            const val = m.label === 'Fiber' ? `${fiberG} g` : m.target;
+            return (
+              <View key={m.label} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: C.line }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.body, { fontWeight: '700' }]}>{m.label}</Text>
+                  {m.note ? <Text style={s.mut}>{m.note}</Text> : null}
+                </View>
+                <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 18 }}>{val}</Text>
+              </View>
+            );
+          })}
+          <Text style={[s.mut, { marginTop: 8 }]}>General adult reference values. Needs vary with age, sex and health — not medical advice. Track your daily intake against these in the Food tab.</Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 

@@ -5,7 +5,7 @@ import { useStore } from './store';
 import { C, F } from './theme';
 import { WeightEntry } from './types';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, s } from './ui';
-import { CATALOG, DEFAULT_PICKS, buildDay, portion, catLabel, Cat } from './mealplan';
+import { CATALOG, DEFAULT_PICKS, buildMeals, amount, catLabel, Cat, SWAPS } from './mealplan';
 
 const GREENL = C.ok; // progress accent, on-theme
 
@@ -125,7 +125,9 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
         target={macrosTop}
         cal={macroCalTop}
         picks={p?.mealPicks ?? DEFAULT_PICKS}
+        mealCount={p?.mealCount ?? 3}
         onSavePicks={(ids) => st.saveProfile({ mealPicks: ids })}
+        onSaveCount={(n) => st.saveProfile({ mealCount: n })}
       />
     );
   }
@@ -551,44 +553,29 @@ function MacroRow({ label, g, cal, tot, color }: { label: string; g: number; cal
 /* ---------- Meal / diet planner ---------- */
 const MACRO_COL: Record<Cat, string> = { protein: C.ok, carb: C.warn, fat: '#8ec5ff', veg: '#7fd8a6' };
 
-function MealPlanScreen({ onBack, target, cal, picks, onSavePicks }: {
+function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, onSaveCount }: {
   onBack: () => void;
   target: { proteinG: number; carbG: number; fatG: number } | null;
   cal: number | null;
   picks: string[];
+  mealCount: number;
   onSavePicks: (ids: string[]) => void;
+  onSaveCount: (n: number) => void;
 }) {
   const [sel, setSel] = useState<string[]>(picks);
+  const [nMeals, setNMeals] = useState(Math.max(1, Math.min(6, mealCount || 3)));
   const [shuffle, setShuffle] = useState(0);
+  const [swapsOpen, setSwapsOpen] = useState(false);
 
   const toggle = (id: string) => {
     const next = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id];
     setSel(next);
     onSavePicks(next);
   };
+  const setCount = (n: number) => { setNMeals(n); onSaveCount(n); };
 
   const tgt = target ? { p: target.proteinG, c: target.carbG, f: target.fatG } : null;
-  const day = useMemo(() => (tgt ? buildDay(tgt, sel, shuffle) : null), [tgt?.p, tgt?.c, tgt?.f, sel, shuffle]);
-
-  // Split the day's portions across 3 meals (veg into the last two).
-  const meals = useMemo(() => {
-    if (!day) return null;
-    const m: { food: typeof day.items[0]['food']; grams: number }[][] = [[], [], []];
-    for (const it of day.items) {
-      if (it.food.cat === 'veg') {
-        const h = Math.round(it.grams / 2 / 5) * 5;
-        m[1].push({ food: it.food, grams: h }); m[2].push({ food: it.food, grams: it.grams - h });
-      } else {
-        const t = Math.round(it.grams / 3 / 5) * 5;
-        m[0].push({ food: it.food, grams: t }); m[1].push({ food: it.food, grams: t }); m[2].push({ food: it.food, grams: it.grams - 2 * t });
-      }
-    }
-    return m.map((list) => {
-      const mt = list.reduce((a, x) => { const k = x.grams / 100; a.cal += x.food.cal * k; a.p += x.food.p * k; a.c += x.food.c * k; a.f += x.food.f * k; return a; }, { cal: 0, p: 0, c: 0, f: 0 });
-      return { list, mt };
-    });
-  }, [day]);
-
+  const plan = useMemo(() => (tgt ? buildMeals(tgt, sel, nMeals, shuffle) : null), [tgt?.p, tgt?.c, tgt?.f, sel, nMeals, shuffle]);
   const cats: Cat[] = ['protein', 'carb', 'veg', 'fat'];
 
   return (
@@ -606,8 +593,19 @@ function MealPlanScreen({ onBack, target, cal, picks, onSavePicks }: {
             </Text>
           </Card>
 
+          {/* meals per day */}
+          <Label>Meals per day</Label>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <Pressable key={n} onPress={() => setCount(n)} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: nMeals === n ? C.pink : C.nav, borderWidth: 1, borderColor: nMeals === n ? C.pink : C.line }}>
+                <Text style={{ color: nMeals === n ? C.deep : C.ink, fontFamily: F.condB, fontSize: 18 }}>{n}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={[s.mut, { marginTop: 6 }]}>Your macros are split across {nMeals} meal{nMeals > 1 ? 's' : ''} a day — same daily total, bigger or smaller plates.</Text>
+
           {/* preference pickers */}
-          <Label hint="tap to include — I only use these">Foods you like</Label>
+          <Label hint="tap to include — avoids the rest">Foods you like</Label>
           {cats.map((cat) => (
             <View key={cat} style={{ marginBottom: 8 }}>
               <Text style={{ color: MACRO_COL[cat], fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginBottom: 6 }}>{catLabel[cat].toUpperCase()}</Text>
@@ -619,61 +617,55 @@ function MealPlanScreen({ onBack, target, cal, picks, onSavePicks }: {
             </View>
           ))}
 
-          <Btn title="🔀  Generate a new day" kind="pink" onPress={() => setShuffle((v) => v + 1)} style={{ marginTop: 10 }} />
+          <Btn title="🔀  Generate recipes" kind="pink" onPress={() => setShuffle((v) => v + 1)} style={{ marginTop: 10 }} />
 
-          {/* fitted day */}
-          {day && day.items.length ? (
+          {/* recipes */}
+          {plan && plan.meals.length ? (
             <>
-              <Label>A day that fits your macros</Label>
-              {(['protein', 'carb', 'fat', 'veg'] as Cat[]).map((cat) => {
-                const list = day.items.filter((it) => it.food.cat === cat);
-                if (!list.length) return null;
-                return (
-                  <View key={cat} style={{ marginBottom: 6 }}>
-                    <Text style={{ color: MACRO_COL[cat], fontFamily: F.condB, fontSize: 12, letterSpacing: 1, marginTop: 6, marginBottom: 4 }}>{catLabel[cat].toUpperCase()}</Text>
-                    {list.map((it) => {
-                      const k = it.grams / 100;
-                      return (
-                        <View key={it.food.id} style={{ flexDirection: 'row', justifyContent: 'space-between', backgroundColor: C.nav, padding: 10, marginBottom: 4 }}>
-                          <View style={{ flex: 1 }}>
-                            <Text style={[s.body, { fontWeight: '700' }]}>{it.food.name}</Text>
-                            <Text style={s.mut}>{portion(it)}</Text>
-                          </View>
-                          <Text style={[s.mut, { textAlign: 'right' }]}>{Math.round(it.food.cal * k)} cal{'\n'}P{Math.round(it.food.p * k)} C{Math.round(it.food.c * k)} F{Math.round(it.food.f * k)}</Text>
-                        </View>
-                      );
-                    })}
+              <Label>{`Your ${nMeals}-meal day`}</Label>
+              {plan.meals.map((m, i) => (
+                <View key={i} style={{ backgroundColor: C.nav, padding: 14, marginBottom: 8, borderLeftWidth: 3, borderLeftColor: C.pink }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                    <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{m.emoji} {m.name}</Text>
+                    <Text style={s.mut}>Meal {i + 1}</Text>
                   </View>
-                );
-              })}
+                  <Text style={[s.mut, { marginBottom: 8 }]}>{Math.round(m.macros.cal)} cal · P{Math.round(m.macros.p)} · C{Math.round(m.macros.c)} · F{Math.round(m.macros.f)}</Text>
+                  {m.ingredients.map((it) => (
+                    <View key={it.food.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 }}>
+                      <Text style={[s.body, { flex: 1 }]}>• {it.food.name}</Text>
+                      <Text style={{ color: C.ink, fontFamily: F.bodyB, fontSize: 15 }}>{amount(it)}</Text>
+                    </View>
+                  ))}
+                  <View style={{ height: 1, backgroundColor: C.line, marginVertical: 8 }} />
+                  {m.steps.map((st2, j) => (
+                    <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {st2}</Text>
+                  ))}
+                </View>
+              ))}
 
               {/* totals vs target */}
               <Card style={{ borderLeftColor: GREENL }}>
-                <Text style={s.sec}>DAY TOTAL</Text>
-                <FitRow label="Calories" v={day.totals.cal} t={cal!} unit="" />
-                <FitRow label="Protein" v={day.totals.p} t={tgt.p} unit="g" color={C.ok} />
-                <FitRow label="Carbs" v={day.totals.c} t={tgt.c} unit="g" color={C.warn} />
-                <FitRow label="Fat" v={day.totals.f} t={tgt.f} unit="g" color="#8ec5ff" />
-                <Text style={[s.mut, { marginTop: 8 }]}>Fiber ≈ {Math.round(day.totals.fiber)} g. Portions are rounded, so totals land close to — not exactly on — target. Tweak a chip or regenerate to shift the mix.</Text>
+                <Text style={s.sec}>DAY TOTAL vs TARGET</Text>
+                <FitRow label="Calories" v={plan.totals.cal} t={cal!} unit="" />
+                <FitRow label="Protein" v={plan.totals.p} t={tgt.p} unit="g" color={C.ok} />
+                <FitRow label="Carbs" v={plan.totals.c} t={tgt.c} unit="g" color={C.warn} />
+                <FitRow label="Fat" v={plan.totals.f} t={tgt.f} unit="g" color="#8ec5ff" />
+                <Text style={[s.mut, { marginTop: 8 }]}>Fiber ≈ {Math.round(plan.totals.fiber)} g. Amounts are rounded, so totals land close to — not exactly on — target. Tweak a food or regenerate to shift the mix. Not medical advice.</Text>
               </Card>
 
-              {/* 3-meal split */}
-              {meals ? (
-                <>
-                  <Label>Split into 3 meals</Label>
-                  {meals.map((m, i) => (
-                    <View key={i} style={{ backgroundColor: C.nav, padding: 12, marginBottom: 6, borderLeftWidth: 3, borderLeftColor: C.pink }}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 16 }}>MEAL {i + 1}</Text>
-                        <Text style={s.mut}>{Math.round(m.mt.cal)} cal · P{Math.round(m.mt.p)} C{Math.round(m.mt.c)} F{Math.round(m.mt.f)}</Text>
-                      </View>
-                      {m.list.filter((x) => x.grams >= 5).map((x) => (
-                        <Text key={x.food.id} style={s.body}>• {x.food.name} — {x.grams} g</Text>
-                      ))}
+              {/* high-protein swaps */}
+              <Pressable onPress={() => setSwapsOpen((v) => !v)} hitSlop={8} style={{ marginTop: 14 }}>
+                <Text style={{ color: C.pink, fontFamily: F.bodyB, fontSize: 15 }}>{swapsOpen ? '▴ Hide healthy swaps' : '▾ Healthy high-protein swaps'}</Text>
+              </Pressable>
+              {swapsOpen ? (
+                <View style={{ marginTop: 8, marginBottom: 12 }}>
+                  {SWAPS.map((sw, i) => (
+                    <View key={i} style={{ backgroundColor: C.nav, padding: 10, marginBottom: 4 }}>
+                      <Text style={s.body}><Text style={s.mut}>{sw.from}</Text>  →  <Text style={{ color: C.ok, fontWeight: '700' }}>{sw.to}</Text></Text>
+                      <Text style={s.mut}>{sw.why}</Text>
                     </View>
                   ))}
-                  <Text style={[s.mut, { marginBottom: 12 }]}>Move foods between meals however you like — the day's totals stay the same. Not medical advice.</Text>
-                </>
+                </View>
               ) : null}
             </>
           ) : (

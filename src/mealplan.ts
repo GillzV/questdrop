@@ -11,6 +11,7 @@ export type PlanFood = {
   each?: { g: number; label: string }; // for countable items (eggs, slices, tbsp)
   min?: number; // min sensible grams in a day
   max?: number; // max sensible grams in a day
+  liquid?: boolean; mlPerG?: number; // show volume in ml for liquids
 };
 
 export const CATALOG: PlanFood[] = [
@@ -52,13 +53,13 @@ export const CATALOG: PlanFood[] = [
   { id: 'asparagus', name: 'Asparagus', cat: 'veg', cal: 20, p: 2.2, c: 3.9, f: 0.1, fiber: 2.1 },
   { id: 'zucchini', name: 'Zucchini', cat: 'veg', cal: 17, p: 1.2, c: 3.1, f: 0.3, fiber: 1 },
   // ---- fats ----
-  { id: 'olive_oil', name: 'Olive oil', cat: 'fat', cal: 884, p: 0, c: 0, f: 100, each: { g: 14, label: 'tbsp' }, max: 56 },
+  { id: 'olive_oil', name: 'Olive oil', cat: 'fat', cal: 884, p: 0, c: 0, f: 100, each: { g: 14, label: 'tbsp' }, max: 56, liquid: true, mlPerG: 1.08 },
   { id: 'butter', name: 'Butter', cat: 'fat', cal: 717, p: 0.9, c: 0.1, f: 81, each: { g: 14, label: 'tbsp' }, max: 56 },
   { id: 'avocado', name: 'Avocado', cat: 'fat', cal: 160, p: 2, c: 9, f: 15, fiber: 7, each: { g: 100, label: '1/2 avocado' }, max: 200 },
   { id: 'peanut_butter', name: 'Peanut butter', cat: 'fat', cal: 588, p: 25, c: 20, f: 50, fiber: 6, each: { g: 16, label: 'tbsp' }, max: 64 },
   { id: 'almonds', name: 'Almonds', cat: 'fat', cal: 579, p: 21, c: 22, f: 50, fiber: 12, each: { g: 28, label: 'oz' }, max: 84 },
   { id: 'cheddar', name: 'Cheddar cheese', cat: 'fat', cal: 403, p: 25, c: 1.3, f: 33, each: { g: 28, label: 'oz' }, max: 84 },
-  { id: 'heavy_cream', name: 'Heavy cream', cat: 'fat', cal: 340, p: 2.8, c: 2.8, f: 36, each: { g: 15, label: 'tbsp' }, max: 60 },
+  { id: 'heavy_cream', name: 'Heavy cream', cat: 'fat', cal: 340, p: 2.8, c: 2.8, f: 36, each: { g: 15, label: 'tbsp' }, max: 60, liquid: true, mlPerG: 1.0 },
 ];
 
 export const DEFAULT_PICKS = ['chicken_breast', 'eggs', 'greek_yogurt', 'white_rice', 'oats', 'potato', 'broccoli', 'spinach', 'mixed_veg', 'olive_oil', 'avocado'];
@@ -142,3 +143,195 @@ export function portion(it: Item): string {
 }
 
 export const catLabel: Record<Cat, string> = { protein: 'Protein', carb: 'Carbs', veg: 'Vegetables', fat: 'Fats & oils' };
+
+/* ---------- recipes: real meals with exact amounts ---------- */
+
+export type Ingredient = { food: PlanFood; grams: number };
+export type Recipe = {
+  name: string; emoji: string;
+  ingredients: Ingredient[];
+  steps: string[];
+  macros: { cal: number; p: number; c: number; f: number; fiber: number };
+};
+
+type Slot = { role: Cat; grams?: number; optional?: boolean };
+type Names = Partial<Record<Cat, string>>;
+type Template = {
+  id: string; name: string; emoji: string;
+  slots: Slot[];
+  prefer?: Partial<Record<Cat, string[]>>;
+  steps: (n: Names) => string[];
+};
+
+// Recipe templates. Non-optional slots must be fillable from the liked foods.
+const TEMPLATES: Template[] = [
+  {
+    id: 'rice_bowl', name: 'Protein rice bowl', emoji: '🍚',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'veg', grams: 120 }, { role: 'fat', optional: true }],
+    prefer: { carb: ['white_rice', 'brown_rice', 'quinoa'], fat: ['avocado', 'olive_oil'] },
+    steps: (n) => [
+      `Cook the ${n.carb?.toLowerCase()} and keep warm.`,
+      `Season and pan-sear the ${n.protein?.toLowerCase()} until cooked through, then slice.`,
+      `Steam or sauté the ${n.veg?.toLowerCase()}.`,
+      `Build the bowl: ${n.carb?.toLowerCase()} base, ${n.protein?.toLowerCase()} and ${n.veg?.toLowerCase()} on top${n.fat ? `, finish with the ${n.fat.toLowerCase()}` : ''}.`,
+    ],
+  },
+  {
+    id: 'scramble', name: 'Savory scramble & toast', emoji: '🍳',
+    slots: [{ role: 'protein' }, { role: 'carb', optional: true }, { role: 'veg', grams: 80 }, { role: 'fat', optional: true }],
+    prefer: { protein: ['eggs', 'tofu'], carb: ['bread'], veg: ['spinach', 'bell_pepper', 'onion'], fat: ['cheddar', 'butter'] },
+    steps: (n) => [
+      `Heat a nonstick pan${n.fat ? ` with the ${n.fat.toLowerCase()}` : ''}.`,
+      `Sauté the ${n.veg?.toLowerCase()} for a minute, then add the ${n.protein?.toLowerCase()} and scramble.`,
+      n.carb ? `Toast the ${n.carb.toLowerCase()} and serve alongside.` : `Plate and season to taste.`,
+    ],
+  },
+  {
+    id: 'yogurt_bowl', name: 'High-protein yogurt bowl', emoji: '🥣',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'fat', optional: true }],
+    prefer: { protein: ['greek_yogurt', 'cottage', 'whey'], carb: ['oats', 'banana'], fat: ['peanut_butter', 'almonds'] },
+    steps: (n) => [
+      `Spoon the ${n.protein?.toLowerCase()} into a bowl.`,
+      `Top with the ${n.carb?.toLowerCase()}${n.fat ? ` and the ${n.fat.toLowerCase()}` : ''}.`,
+      `Stir and enjoy — great for breakfast or a snack.`,
+    ],
+  },
+  {
+    id: 'stir_fry', name: 'Quick stir-fry', emoji: '🥘',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'veg', grams: 150 }, { role: 'fat', optional: true }],
+    prefer: { carb: ['white_rice', 'brown_rice'], veg: ['broccoli', 'bell_pepper', 'onion', 'mixed_veg'], fat: ['olive_oil'] },
+    steps: (n) => [
+      `Cook the ${n.carb?.toLowerCase()}.`,
+      `Get a pan hot${n.fat ? ` with the ${n.fat.toLowerCase()}` : ''}; stir-fry the ${n.protein?.toLowerCase()} until browned.`,
+      `Add the ${n.veg?.toLowerCase()} and toss 2–3 min. Serve over the ${n.carb?.toLowerCase()} with soy sauce or chili to taste.`,
+    ],
+  },
+  {
+    id: 'pasta', name: 'Pasta & meat sauce', emoji: '🍝',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'veg', grams: 100 }, { role: 'fat', optional: true }],
+    prefer: { protein: ['ground_beef', 'chicken_breast'], carb: ['pasta'], veg: ['onion', 'bell_pepper'], fat: ['olive_oil', 'cheddar'] },
+    steps: (n) => [
+      `Boil the ${n.carb?.toLowerCase()}.`,
+      `Brown the ${n.protein?.toLowerCase()} with the ${n.veg?.toLowerCase()}; add canned tomato/marinara.`,
+      `Toss with the pasta${n.fat ? ` and finish with the ${n.fat.toLowerCase()}` : ''}.`,
+    ],
+  },
+  {
+    id: 'burrito', name: 'Loaded burrito bowl', emoji: '🌯',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'veg', grams: 100 }, { role: 'fat', optional: true }],
+    prefer: { carb: ['black_beans', 'white_rice', 'tortilla'], veg: ['bell_pepper', 'onion'], fat: ['avocado', 'cheddar'] },
+    steps: (n) => [
+      `Cook the ${n.carb?.toLowerCase()} and the ${n.protein?.toLowerCase()} with cumin, chili and garlic.`,
+      `Sauté the ${n.veg?.toLowerCase()}.`,
+      `Layer everything${n.fat ? ` and top with the ${n.fat.toLowerCase()}` : ''}. Add salsa and lime.`,
+    ],
+  },
+  {
+    id: 'baked', name: 'Baked protein & potato', emoji: '🥔',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'veg', grams: 150 }, { role: 'fat', optional: true }],
+    prefer: { carb: ['potato', 'sweet_potato'], veg: ['broccoli', 'asparagus', 'green_beans'], fat: ['olive_oil', 'butter'] },
+    steps: (n) => [
+      `Roast the ${n.carb?.toLowerCase()} and ${n.veg?.toLowerCase()}${n.fat ? ` tossed in the ${n.fat.toLowerCase()}` : ''} at 425°F / 220°C.`,
+      `Season and bake or pan-cook the ${n.protein?.toLowerCase()}.`,
+      `Plate together and season.`,
+    ],
+  },
+  {
+    id: 'tuna_bowl', name: 'Tuna power bowl', emoji: '🐟',
+    slots: [{ role: 'protein' }, { role: 'carb' }, { role: 'veg', grams: 120 }, { role: 'fat', optional: true }],
+    prefer: { protein: ['tuna', 'salmon', 'shrimp'], carb: ['white_rice', 'bread', 'quinoa'], fat: ['avocado', 'olive_oil'] },
+    steps: (n) => [
+      `Prep the ${n.carb?.toLowerCase()}.`,
+      `Flake or cook the ${n.protein?.toLowerCase()}; pile on the ${n.veg?.toLowerCase()}.`,
+      `Combine${n.fat ? ` with the ${n.fat.toLowerCase()}` : ''}; a squeeze of lemon and pepper finishes it.`,
+    ],
+  },
+];
+
+const round5s = (g: number) => Math.max(0, Math.round(g / 5) * 5);
+
+// Build N meals (recipes) whose totals fit the daily protein/carb/fat target.
+export function buildMeals(
+  target: { p: number; c: number; f: number },
+  likedIds: string[],
+  nMeals: number,
+  shuffle = 0,
+): { meals: Recipe[]; totals: { cal: number; p: number; c: number; f: number; fiber: number } } {
+  const n = Math.max(1, Math.min(6, Math.round(nMeals)));
+  const per = { p: target.p / n, c: target.c / n, f: target.f / n };
+  const likedBy = (cat: Cat) => {
+    const l = CATALOG.filter((x) => x.cat === cat && likedIds.includes(x.id));
+    return l.length ? l : CATALOG.filter((x) => x.cat === cat);
+  };
+  const usable = TEMPLATES.filter((t) => t.slots.every((sl) => sl.optional || CATALOG.some((x) => x.cat === sl.role && likedIds.includes(x.id)) || CATALOG.some((x) => x.cat === sl.role)));
+  const pool = usable.length ? usable : TEMPLATES;
+
+  const meals: Recipe[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = pool[(i + shuffle) % pool.length];
+    const pick = (cat: Cat) => {
+      const list = likedBy(cat);
+      const pref = (t.prefer?.[cat] ?? []).map((id) => list.find((x) => x.id === id)).filter(Boolean) as PlanFood[];
+      const rest = list.filter((x) => !pref.includes(x));
+      const ordered = pref.length ? [...pref, ...rest] : list;
+      return ordered[(i + shuffle) % ordered.length];
+    };
+    const ing: Ingredient[] = [];
+    const cur = { p: 0, c: 0, f: 0 };
+    const names: Names = {};
+    const addF = (food: PlanFood, grams: number) => {
+      grams = round5s(Math.min(grams, (food.max ?? 1e9)));
+      if (grams < 5) return;
+      ing.push({ food, grams });
+      const k = grams / 100; cur.p += food.p * k; cur.c += food.c * k; cur.f += food.f * k;
+    };
+    // veg (fixed) first
+    const vegSlot = t.slots.find((s) => s.role === 'veg');
+    if (vegSlot) { const v = pick('veg'); if (v) { names.veg = v.name; addF(v, vegSlot.grams ?? 120); } }
+    // protein
+    if (t.slots.some((s) => s.role === 'protein')) { const pf = pick('protein'); if (pf) { names.protein = pf.name; addF(pf, (per.p / pf.p) * 100); } }
+    // fat
+    const fatSlot = t.slots.find((s) => s.role === 'fat');
+    if (fatSlot) { const ff = pick('fat'); const need = per.f - cur.f; if (ff && (need > 0 || !fatSlot.optional)) { names.fat = ff.name; addF(ff, (Math.max(need, fatSlot.optional ? 0 : 5) / ff.f) * 100); } }
+    // carb
+    const carbSlot = t.slots.find((s) => s.role === 'carb');
+    if (carbSlot) { const cf = pick('carb'); const need = per.c - cur.c; if (cf && (need > 0 || !carbSlot.optional)) { names.carb = cf.name; addF(cf, (Math.max(need, carbSlot.optional ? 0 : 5) / cf.c) * 100); } }
+
+    const macros = ing.reduce((a, it) => { const k = it.grams / 100; a.cal += it.food.cal * k; a.p += it.food.p * k; a.c += it.food.c * k; a.f += it.food.f * k; a.fiber += (it.food.fiber ?? 0) * k; return a; }, { cal: 0, p: 0, c: 0, f: 0, fiber: 0 });
+    meals.push({ name: t.name, emoji: t.emoji, ingredients: ing, steps: t.steps(names), macros });
+  }
+  const totals = meals.reduce((a, m) => ({ cal: a.cal + m.macros.cal, p: a.p + m.macros.p, c: a.c + m.macros.c, f: a.f + m.macros.f, fiber: a.fiber + m.macros.fiber }), { cal: 0, p: 0, c: 0, f: 0, fiber: 0 });
+  return { meals, totals };
+}
+
+// Exact amount label: grams, ml for liquids, or count for eggs/slices/tbsp.
+export function amount(it: Ingredient): string {
+  const f = it.food;
+  if (f.liquid) {
+    const ml = Math.round(it.grams * (f.mlPerG ?? 1));
+    if (f.each) { const nn = Math.max(1, Math.round(it.grams / f.each.g)); return `${nn} ${f.each.label}${nn > 1 ? 's' : ''} · ${ml} ml`; }
+    return `${ml} ml (${it.grams} g)`;
+  }
+  if (f.each) {
+    const nn = Math.max(1, Math.round(it.grams / f.each.g));
+    const lbl = nn > 1 ? (f.each.label.endsWith('s') ? f.each.label : f.each.label + 's') : f.each.label;
+    return `${nn} ${lbl} (${nn * f.each.g} g)`;
+  }
+  return `${it.grams} g`;
+}
+
+// Healthy high-protein / lower-cal swaps.
+export const SWAPS: { from: string; to: string; why: string }[] = [
+  { from: 'Sour cream or mayo', to: 'Plain Greek yogurt', why: 'same creamy, way more protein, less fat' },
+  { from: 'Regular pasta', to: 'Chickpea or lentil pasta', why: 'about 2× the protein and more fiber' },
+  { from: 'Oil for frying', to: 'Oil spray / nonstick pan', why: 'saves 100+ cal per tbsp' },
+  { from: 'Ground beef 80/20', to: '90/10 beef or ground turkey', why: 'same protein, much less fat' },
+  { from: 'Ice cream', to: 'Greek yogurt + berries or protein ice cream', why: 'dessert feel, high protein' },
+  { from: 'Mashed potato w/ butter + cream', to: 'Potato mashed with Greek yogurt', why: 'creamy and adds protein' },
+  { from: 'Tortilla chips', to: 'Roasted chickpeas or edamame', why: 'crunchy, protein + fiber' },
+  { from: 'Sugary cereal', to: 'Oats + whey + banana', why: 'steadier energy, high protein' },
+  { from: 'Soda or juice', to: 'Diet soda / sparkling water', why: 'drops liquid sugar calories' },
+  { from: 'Breaded fried chicken', to: 'Grilled or air-fried chicken', why: 'same protein, far less oil' },
+  { from: 'Full-fat cheese', to: 'Part-skim / light cheese', why: 'keeps protein, trims fat calories' },
+  { from: 'Half your rice', to: 'Swap for cauliflower rice', why: 'same volume, fewer carbs & cals' },
+];

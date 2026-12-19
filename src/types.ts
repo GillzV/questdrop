@@ -107,6 +107,7 @@ export type Profile = {
   planRate?: number | null; // chosen weight-loss plan in lb/week (1 or 2); null = none picked
   customCal?: number | null; // custom daily calorie target for the no-floor "visualize" plan
   mealPicks?: string[]; // meal-planner: foods you like (CATALOG ids) to build diets from
+  mealCount?: number; // meal-planner: meals per day (1–6)
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

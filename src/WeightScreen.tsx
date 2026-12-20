@@ -113,10 +113,20 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
   const activeRate = p?.planRate ?? (customCal != null ? customRate : null); // for the on-track tracker
   const paceDate = projDate(pace != null ? -pace : null); // pace negative when losing
 
-  // Macro targets (shared by Progress tab + meal planner).
-  const macroCalTop = p?.planRate ? plan(p.planRate)?.target ?? null : customCal ?? plan1?.target ?? maintain ?? null;
+  // Macro targets (shared by Progress tab + meal planner), driven by the nutrition goal.
+  const goalDef = GOALS.find((g) => g.id === (p?.dietGoal ?? 'cut')) ?? GOALS[1];
+  let macroCalTop: number | null = null;
+  if (maintain != null) {
+    if (goalDef.kind === 'deficit') {
+      // For a cut, honor the precise Overview weight-loss plan if one is picked; else maintenance × factor.
+      const planCal = p?.planRate ? plan(p.planRate)?.target ?? null : customCal ?? null;
+      macroCalTop = planCal ?? Math.max(FLOOR, Math.round((maintain * goalDef.factor) / 10) * 10);
+    } else {
+      macroCalTop = Math.round((maintain * goalDef.factor) / 10) * 10;
+    }
+  }
   const refLbTop = goalLb ?? currentLb ?? null;
-  const macrosTop = macroCalTop != null && refLbTop != null ? macroPlan(macroCalTop, refLbTop) : null;
+  const macrosTop = macroCalTop != null && refLbTop != null ? macroPlan(macroCalTop, refLbTop, goalDef.p, goalDef.f) : null;
 
   // What you've eaten so far TODAY (for "fit calories left" mode). This is pure food —
   // it ignores exercise, so the planner works off your pre-exercise calorie target.
@@ -170,6 +180,9 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
           currentLb={currentLb}
           goalLb={goalLb}
           macroCal={macroCalTop}
+          macros={macrosTop}
+          goal={goalDef}
+          onSetGoal={(id) => st.saveProfile({ dietGoal: id })}
           onLog={() => setLogOpen(true)}
           onBuildMeals={macrosTop ? () => setMealOpen(true) : null}
         />
@@ -398,27 +411,36 @@ function buckets(entries: WeightEntry[], mode: 'day' | 'week' | 'month') {
   return [...seen.values()].sort((a, b) => b.at - a.at);
 }
 
-// Science-based macro targets for losing fat while keeping muscle.
-// Protein & fat are anchored to GOAL weight (or current if no goal) so they aren't
-// inflated by body fat; carbs fill the rest of the calorie target.
-function macroPlan(targetCal: number, refLb: number) {
-  const proteinG = Math.round(refLb * 0.9); // ~0.9 g/lb goal weight — muscle-sparing in a deficit
-  let fatG = Math.round(refLb * 0.35); // ~0.35 g/lb — hormonal floor
+// Science-based macro targets. Protein & fat are anchored to GOAL weight (or current
+// if no goal) so they aren't inflated by body fat; carbs fill the rest. The per-lb
+// protein/fat rates come from the chosen nutrition goal (works the same for any sex).
+function macroPlan(targetCal: number, refLb: number, pPerLb = 0.9, fPerLb = 0.35) {
+  const proteinG = Math.round(refLb * pPerLb);
+  let fatG = Math.round(refLb * fPerLb);
   let carbCal = targetCal - proteinG * 4 - fatG * 9;
   if (carbCal < 0) { fatG = Math.max(Math.round((targetCal - proteinG * 4) / 9), 20); carbCal = targetCal - proteinG * 4 - fatG * 9; }
   const carbG = Math.max(0, Math.round(carbCal / 4));
   return { proteinG, carbG, fatG };
 }
 
-function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog, onBuildMeals }: {
-  entries: WeightEntry[]; unit: 'lb' | 'kg'; currentLb: number | null; goalLb: number | null; macroCal: number | null; onLog: () => void; onBuildMeals: (() => void) | null;
+// Nutrition goals — each sets calories relative to maintenance and its own protein/fat rates.
+type GoalDef = { id: string; label: string; factor: number; p: number; f: number; kind: 'deficit' | 'maintain' | 'surplus'; note: string };
+const GOALS: GoalDef[] = [
+  { id: 'cut2', label: 'Aggressive cut', factor: 0.72, p: 1.0, f: 0.3, kind: 'deficit', note: 'Fastest fat loss (~28% under maintenance). Hardest to stick to; keep protein high so you lose fat, not muscle.' },
+  { id: 'cut', label: 'Lose fat, keep muscle', factor: 0.80, p: 0.9, f: 0.35, kind: 'deficit', note: 'Steady fat loss (~20% under maintenance) while protecting muscle. The balanced default.' },
+  { id: 'recomp', label: 'Body recomp', factor: 1.0, p: 1.0, f: 0.3, kind: 'maintain', note: 'Eat at maintenance, train hard, very high protein — slowly lose fat and gain muscle at once. Great for newer lifters or higher body fat.' },
+  { id: 'maintain', label: 'Maintain', factor: 1.0, p: 0.8, f: 0.35, kind: 'maintain', note: 'Hold your weight with balanced macros.' },
+  { id: 'leanbulk', label: 'Lean bulk', factor: 1.10, p: 0.8, f: 0.3, kind: 'surplus', note: 'Small surplus (~10% over maintenance) to build muscle with minimal fat gain.' },
+  { id: 'bulk', label: 'Bulk', factor: 1.20, p: 0.8, f: 0.3, kind: 'surplus', note: 'Bigger surplus (~20% over) for faster muscle and strength — expect some fat gain.' },
+];
+
+function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, macros, goal, onSetGoal, onLog, onBuildMeals }: {
+  entries: WeightEntry[]; unit: 'lb' | 'kg'; currentLb: number | null; goalLb: number | null; macroCal: number | null; macros: { proteinG: number; carbG: number; fatG: number } | null; goal: GoalDef; onSetGoal: (id: string) => void; onLog: () => void; onBuildMeals: (() => void) | null;
 }) {
   const [mode, setMode] = useState<'day' | 'week' | 'month'>('week');
   const U = unit;
   const periods: [number, string][] = [[14, '14 days'], [30, '30 days'], [90, '90 days']];
   const list = useMemo(() => buckets(entries, mode), [entries, mode]);
-  const refLb = goalLb ?? currentLb ?? null;
-  const macros = macroCal != null && refLb != null ? macroPlan(macroCal, refLb) : null;
 
   if (entries.length < 2) {
     return (
@@ -480,20 +502,29 @@ function ProgressTab({ entries, unit, currentLb, goalLb, macroCal, onLog, onBuil
         })}
       </View>
 
+      {/* nutrition goal picker */}
+      <Label hint="tap to switch">Nutrition goal</Label>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {GOALS.map((g) => (
+          <Chip key={g.id} label={g.label} on={goal.id === g.id} onPress={() => onSetGoal(g.id)} />
+        ))}
+      </View>
+      <Text style={[s.mut, { marginTop: 6 }]}>{goal.note}</Text>
+
       {/* science-based macro targets */}
       <Label>Suggested macros</Label>
       {macros == null ? (
         <Card style={{ borderLeftColor: C.warn }}>
-          <Text style={s.body}>Set a goal weight and pick a calorie plan in the Overview tab to get protein / carb / fat targets tuned for losing fat while keeping muscle.</Text>
+          <Text style={s.body}>Add your height, birth year and sex in Setup (and a goal weight) so I can estimate your maintenance calories — then your protein / carb / fat targets for the {goal.label.toLowerCase()} goal appear here.</Text>
         </Card>
       ) : (
         <Card style={{ borderLeftColor: GREENL }}>
-          <Text style={s.sec}>TO LOSE FAT, KEEP MUSCLE · ~{Math.round(macroCal!)} CAL/DAY</Text>
+          <Text style={s.sec}>{goal.label.toUpperCase()} · ~{Math.round(macroCal!)} CAL/DAY · {goal.kind === 'deficit' ? 'DEFICIT' : goal.kind === 'surplus' ? 'SURPLUS' : 'MAINTENANCE'}</Text>
           <MacroRow label="Protein" g={macros.proteinG} cal={macros.proteinG * 4} tot={macroCal!} color={C.ok} />
           <MacroRow label="Carbs" g={macros.carbG} cal={macros.carbG * 4} tot={macroCal!} color={C.warn} />
           <MacroRow label="Fat" g={macros.fatG} cal={macros.fatG * 9} tot={macroCal!} color="#8ec5ff" />
           <Text style={[s.mut, { marginTop: 10 }]}>
-            High protein (~0.9 g per lb of your goal weight) protects muscle while you're in a deficit. Fat is held near a healthy floor (~0.35 g/lb) and carbs fuel your training with whatever calories are left. These scale to your goal weight — not your current weight — so the protein target stays sensible. Estimates, not medical advice.
+            Protein ~{goal.p} g and fat ~{goal.f} g per lb of your goal weight; carbs fill the rest of the calorie target. Anchoring to goal weight (not current) keeps the protein target sensible at any body-fat level, and the same math works for any sex — calories come from your own maintenance estimate. Estimates, not medical advice.
           </Text>
           <MicroTargets cal={macroCal!} />
           {onBuildMeals ? (

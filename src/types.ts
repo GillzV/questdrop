@@ -108,6 +108,7 @@ export type Profile = {
   customCal?: number | null; // custom daily calorie target for the no-floor "visualize" plan
   mealPicks?: string[]; // meal-planner: foods you like (CATALOG ids) to build diets from
   mealCount?: number; // meal-planner: meals per day (1–6)
+  dietGoal?: string; // nutrition goal: cut2 | cut | recomp | maintain | leanbulk | bulk
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

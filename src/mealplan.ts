@@ -18,7 +18,11 @@ export const CATALOG: PlanFood[] = [
   // ---- proteins ----
   { id: 'chicken_breast', name: 'Chicken breast', cat: 'protein', cal: 165, p: 31, c: 0, f: 3.6, max: 300 },
   { id: 'chicken_thigh', name: 'Chicken thigh', cat: 'protein', cal: 209, p: 26, c: 0, f: 11, max: 300 },
+  { id: 'ground_beef_937', name: 'Ground beef (93/7)', cat: 'protein', cal: 172, p: 26, c: 0, f: 7, max: 250 },
   { id: 'ground_beef', name: 'Ground beef (90/10)', cat: 'protein', cal: 184, p: 26, c: 0, f: 8, max: 250 },
+  { id: 'ground_turkey', name: 'Ground turkey (93/7)', cat: 'protein', cal: 170, p: 22, c: 0, f: 9, max: 250 },
+  { id: 'cod', name: 'Cod', cat: 'protein', cal: 105, p: 23, c: 0, f: 0.9, max: 300 },
+  { id: 'tilapia', name: 'Tilapia', cat: 'protein', cal: 128, p: 26, c: 0, f: 2.7, max: 300 },
   { id: 'sirloin', name: 'Sirloin steak', cat: 'protein', cal: 206, p: 29, c: 0, f: 9, max: 250 },
   { id: 'salmon', name: 'Salmon', cat: 'protein', cal: 206, p: 22, c: 0, f: 12, max: 250 },
   { id: 'tuna', name: 'Canned tuna', cat: 'protein', cal: 116, p: 26, c: 0, f: 0.8, max: 250 },

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
-import { useStore } from './store';
+import { useStore, today } from './store';
 import { C, F } from './theme';
 import { WeightEntry } from './types';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, s } from './ui';
@@ -118,6 +118,17 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
   const refLbTop = goalLb ?? currentLb ?? null;
   const macrosTop = macroCalTop != null && refLbTop != null ? macroPlan(macroCalTop, refLbTop) : null;
 
+  // What you've eaten so far TODAY (for "fit calories left" mode). This is pure food —
+  // it ignores exercise, so the planner works off your pre-exercise calorie target.
+  const eatenToday = useMemo(() => {
+    const dayKey = today();
+    const mult = (f: any) => (f.amount != null ? 1 : f.servings || 1);
+    return Object.values(st.food).filter((f: any) => f.day === dayKey).reduce(
+      (a, f: any) => ({ cal: a.cal + f.calories * mult(f), p: a.p + f.protein * mult(f), c: a.c + f.carbs * mult(f), f: a.f + f.fat * mult(f) }),
+      { cal: 0, p: 0, c: 0, f: 0 },
+    );
+  }, [st.food]);
+
   if (mealOpen) {
     return (
       <MealPlanScreen
@@ -126,6 +137,7 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
         cal={macroCalTop}
         picks={p?.mealPicks ?? DEFAULT_PICKS}
         mealCount={p?.mealCount ?? 3}
+        eaten={eatenToday}
         onSavePicks={(ids) => st.saveProfile({ mealPicks: ids })}
         onSaveCount={(n) => st.saveProfile({ mealCount: n })}
       />
@@ -553,12 +565,13 @@ function MacroRow({ label, g, cal, tot, color }: { label: string; g: number; cal
 /* ---------- Meal / diet planner ---------- */
 const MACRO_COL: Record<Cat, string> = { protein: C.ok, carb: C.warn, fat: '#8ec5ff', veg: '#7fd8a6' };
 
-function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, onSaveCount }: {
+function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePicks, onSaveCount }: {
   onBack: () => void;
   target: { proteinG: number; carbG: number; fatG: number } | null;
   cal: number | null;
   picks: string[];
   mealCount: number;
+  eaten: { cal: number; p: number; c: number; f: number };
   onSavePicks: (ids: string[]) => void;
   onSaveCount: (n: number) => void;
 }) {
@@ -566,6 +579,7 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, on
   const [nMeals, setNMeals] = useState(Math.max(1, Math.min(6, mealCount || 3)));
   const [shuffle, setShuffle] = useState(0);
   const [swapsOpen, setSwapsOpen] = useState(false);
+  const [mode, setMode] = useState<'day' | 'left'>('day');
 
   const toggle = (id: string) => {
     const next = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id];
@@ -574,27 +588,50 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, on
   };
   const setCount = (n: number) => { setNMeals(n); onSaveCount(n); };
 
-  const tgt = target ? { p: target.proteinG, c: target.carbG, f: target.fatG } : null;
-  const plan = useMemo(() => (tgt ? buildMeals(tgt, sel, nMeals, shuffle) : null), [tgt?.p, tgt?.c, tgt?.f, sel, nMeals, shuffle]);
+  const dayTgt = target ? { p: target.proteinG, c: target.carbG, f: target.fatG } : null;
+  // "Fit calories left" uses your pre-exercise target minus what you've already eaten today.
+  const leftTgt = dayTgt ? { p: Math.max(0, Math.round(dayTgt.p - eaten.p)), c: Math.max(0, Math.round(dayTgt.c - eaten.c)), f: Math.max(0, Math.round(dayTgt.f - eaten.f)) } : null;
+  const leftCal = cal != null ? Math.max(0, Math.round(cal - eaten.cal)) : null;
+  const tgt = mode === 'left' ? leftTgt : dayTgt;
+  const useCal = mode === 'left' ? leftCal : cal;
+  // In "left" mode, default to one upcoming meal; in day mode, the chosen count.
+  const splitN = mode === 'left' ? Math.min(nMeals, 2) : nMeals;
+  const plan = useMemo(() => (tgt && (tgt.p + tgt.c + tgt.f) > 0 ? buildMeals(tgt, sel, splitN, shuffle) : null), [tgt?.p, tgt?.c, tgt?.f, sel, splitN, shuffle]);
   const cats: Cat[] = ['protein', 'carb', 'veg', 'fat'];
+  const spent = mode === 'left' && cal != null;
 
   return (
     <Screen title="Meal plan" onBack={onBack}>
-      {tgt == null ? (
+      {dayTgt == null ? (
         <Card style={{ borderLeftColor: C.warn }}>
           <Text style={s.body}>Set a goal weight and pick a calorie plan in the Weight → Overview tab first. Then I can build meals that hit your protein, carb and fat targets.</Text>
         </Card>
       ) : (
         <>
-          <Card style={{ borderLeftColor: C.pink }}>
-            <Text style={s.sec}>YOUR TARGET · ~{Math.round(cal!)} CAL</Text>
-            <Text style={s.body}>
-              <Text style={{ color: C.ok, fontWeight: '700' }}>{tgt.p}g protein</Text> · <Text style={{ color: C.warn, fontWeight: '700' }}>{tgt.c}g carbs</Text> · <Text style={{ color: '#8ec5ff', fontWeight: '700' }}>{tgt.f}g fat</Text>
-            </Text>
+          {/* mode toggle */}
+          <Segmented value={mode} options={[['day', 'Full day'], ['left', 'Fit calories left']]} onChange={setMode} />
+
+          <Card style={{ borderLeftColor: C.pink, marginTop: 10 }}>
+            {mode === 'left' ? (
+              <>
+                <Text style={s.sec}>CALORIES LEFT TODAY · ~{Math.round(useCal ?? 0)} CAL</Text>
+                <Text style={s.mut}>Eaten {Math.round(eaten.cal)} of {Math.round(cal!)} (before exercise). Macros left:</Text>
+                <Text style={[s.body, { marginTop: 4 }]}>
+                  <Text style={{ color: C.ok, fontWeight: '700' }}>{tgt!.p}g protein</Text> · <Text style={{ color: C.warn, fontWeight: '700' }}>{tgt!.c}g carbs</Text> · <Text style={{ color: '#8ec5ff', fontWeight: '700' }}>{tgt!.f}g fat</Text>
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={s.sec}>YOUR TARGET · ~{Math.round(cal!)} CAL</Text>
+                <Text style={s.body}>
+                  <Text style={{ color: C.ok, fontWeight: '700' }}>{dayTgt.p}g protein</Text> · <Text style={{ color: C.warn, fontWeight: '700' }}>{dayTgt.c}g carbs</Text> · <Text style={{ color: '#8ec5ff', fontWeight: '700' }}>{dayTgt.f}g fat</Text>
+                </Text>
+              </>
+            )}
           </Card>
 
           {/* meals per day */}
-          <Label>Meals per day</Label>
+          <Label>{mode === 'left' ? 'Meals left to eat' : 'Meals per day'}</Label>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {[1, 2, 3, 4, 5].map((n) => (
               <Pressable key={n} onPress={() => setCount(n)} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: nMeals === n ? C.pink : C.nav, borderWidth: 1, borderColor: nMeals === n ? C.pink : C.line }}>
@@ -602,7 +639,11 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, on
               </Pressable>
             ))}
           </View>
-          <Text style={[s.mut, { marginTop: 6 }]}>Your macros are split across {nMeals} meal{nMeals > 1 ? 's' : ''} a day — same daily total, bigger or smaller plates.</Text>
+          <Text style={[s.mut, { marginTop: 6 }]}>
+            {mode === 'left'
+              ? `Fits what's left into your next ${splitN} meal${splitN > 1 ? 's' : ''}. Log food in the Food tab and come back — suggestions shrink as your day fills up.`
+              : `Your macros are split across ${nMeals} meal${nMeals > 1 ? 's' : ''} a day — same daily total, bigger or smaller plates.`}
+          </Text>
 
           {/* preference pickers */}
           <Label hint="tap to include — avoids the rest">Foods you like</Label>
@@ -622,7 +663,7 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, on
           {/* recipes */}
           {plan && plan.meals.length ? (
             <>
-              <Label>{`Your ${nMeals}-meal day`}</Label>
+              <Label>{mode === 'left' ? (splitN > 1 ? `Your next ${splitN} meals` : 'Your next meal') : `Your ${nMeals}-meal day`}</Label>
               {plan.meals.map((m, i) => (
                 <View key={i} style={{ backgroundColor: C.nav, padding: 14, marginBottom: 8, borderLeftWidth: 3, borderLeftColor: C.pink }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
@@ -645,11 +686,11 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, on
 
               {/* totals vs target */}
               <Card style={{ borderLeftColor: GREENL }}>
-                <Text style={s.sec}>DAY TOTAL vs TARGET</Text>
-                <FitRow label="Calories" v={plan.totals.cal} t={cal!} unit="" />
-                <FitRow label="Protein" v={plan.totals.p} t={tgt.p} unit="g" color={C.ok} />
-                <FitRow label="Carbs" v={plan.totals.c} t={tgt.c} unit="g" color={C.warn} />
-                <FitRow label="Fat" v={plan.totals.f} t={tgt.f} unit="g" color="#8ec5ff" />
+                <Text style={s.sec}>{mode === 'left' ? 'FITS INTO CALORIES LEFT' : 'DAY TOTAL vs TARGET'}</Text>
+                <FitRow label="Calories" v={plan.totals.cal} t={useCal!} unit="" />
+                <FitRow label="Protein" v={plan.totals.p} t={tgt!.p} unit="g" color={C.ok} />
+                <FitRow label="Carbs" v={plan.totals.c} t={tgt!.c} unit="g" color={C.warn} />
+                <FitRow label="Fat" v={plan.totals.f} t={tgt!.f} unit="g" color="#8ec5ff" />
                 <Text style={[s.mut, { marginTop: 8 }]}>Fiber ≈ {Math.round(plan.totals.fiber)} g. Amounts are rounded, so totals land close to — not exactly on — target. Tweak a food or regenerate to shift the mix. Not medical advice.</Text>
               </Card>
 
@@ -668,6 +709,8 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, onSavePicks, on
                 </View>
               ) : null}
             </>
+          ) : mode === 'left' && (useCal ?? 0) < 120 ? (
+            <Card style={{ borderLeftColor: GREENL }}><Text style={s.body}>You're basically at your calorie budget for today ({Math.round(eaten.cal)} of {Math.round(cal!)} eaten, before exercise). If you're still hungry, keep it to a light high-protein snack like Greek yogurt or a little lean protein.</Text></Card>
           ) : (
             <Card style={{ borderLeftColor: C.warn }}><Text style={s.body}>Pick at least one protein and one carb above, then generate.</Text></Card>
           )}

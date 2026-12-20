@@ -21,6 +21,13 @@ export const CATALOG: PlanFood[] = [
   { id: 'ground_beef_937', name: 'Ground beef (93/7)', cat: 'protein', cal: 172, p: 26, c: 0, f: 7, max: 250 },
   { id: 'ground_beef', name: 'Ground beef (90/10)', cat: 'protein', cal: 184, p: 26, c: 0, f: 8, max: 250 },
   { id: 'ground_turkey', name: 'Ground turkey (93/7)', cat: 'protein', cal: 170, p: 22, c: 0, f: 9, max: 250 },
+  { id: 'ground_beef_8515', name: 'Ground beef (85/15)', cat: 'protein', cal: 215, p: 26, c: 0, f: 13, max: 250 },
+  { id: 'ground_beef_8020', name: 'Ground beef (80/20)', cat: 'protein', cal: 254, p: 26, c: 0, f: 17, max: 250 },
+  { id: 'ground_pork', name: 'Ground pork', cat: 'protein', cal: 297, p: 26, c: 0, f: 21, max: 250 },
+  { id: 'pork_sausage', name: 'Pork sausage', cat: 'protein', cal: 325, p: 19, c: 1, f: 27, max: 200 },
+  { id: 'italian_sausage', name: 'Italian sausage', cat: 'protein', cal: 290, p: 16, c: 3, f: 24, max: 200 },
+  { id: 'bacon', name: 'Bacon', cat: 'protein', cal: 541, p: 37, c: 1.4, f: 42, each: { g: 10, label: 'slice' }, max: 80 },
+  { id: 'ribeye', name: 'Ribeye steak', cat: 'protein', cal: 291, p: 24, c: 0, f: 21, max: 250 },
   { id: 'sirloin', name: 'Sirloin steak', cat: 'protein', cal: 206, p: 29, c: 0, f: 9, max: 250 },
   { id: 'salmon', name: 'Salmon', cat: 'protein', cal: 206, p: 22, c: 0, f: 12, max: 250 },
   { id: 'tuna', name: 'Canned tuna', cat: 'protein', cal: 116, p: 26, c: 0, f: 0.8, max: 250 },
@@ -134,13 +141,13 @@ type Template = {
 const TEMPLATES: Template[] = [
   {
     id: 'rice_bowl', name: 'Protein rice bowl', emoji: '🍚',
-    protein: ['chicken_breast', 'chicken_thigh', 'sirloin', 'salmon', 'shrimp', 'tofu', 'pork_tenderloin', 'tilapia', 'cod', 'tuna'],
+    protein: ['chicken_breast', 'chicken_thigh', 'sirloin', 'ribeye', 'salmon', 'shrimp', 'tofu', 'pork_tenderloin', 'tilapia', 'cod', 'tuna'],
     carb: ['white_rice', 'brown_rice', 'quinoa'], vegGrams: 120, fat: true, fatAllow: ['avocado', 'olive_oil', 'cheddar'],
     steps: (n) => [`Cook the ${n.carb}.`, `Season and cook the ${n.protein}, then slice.`, `Steam or sauté the ${n.veg}.`, `Build the bowl: ${n.carb} base, ${n.protein} and ${n.veg} on top${n.fat ? `, finish with the ${n.fat}` : ''}.`],
   },
   {
     id: 'scramble', name: 'Veggie scramble & toast', emoji: '🍳',
-    protein: ['eggs', 'tofu'], carb: ['bread', 'english_muffin', 'bagel'], vegGrams: 80, vegAllow: ['spinach', 'bell_pepper', 'onion', 'tomato', 'mushrooms'], fat: true, fatAllow: ['cheddar', 'butter'],
+    protein: ['eggs', 'tofu', 'bacon', 'pork_sausage'], carb: ['bread', 'english_muffin', 'bagel'], vegGrams: 80, vegAllow: ['spinach', 'bell_pepper', 'onion', 'tomato', 'mushrooms'], fat: true, fatAllow: ['cheddar', 'butter'],
     steps: (n) => [`Heat a nonstick pan${n.fat ? ` with the ${n.fat}` : ''}.`, `Sauté the ${n.veg}, then add the ${n.protein} and scramble.`, n.carb ? `Toast the ${n.carb} and serve alongside.` : `Plate and season.`],
   },
   {
@@ -157,7 +164,7 @@ const TEMPLATES: Template[] = [
   },
   {
     id: 'pasta', name: 'Pasta & meat sauce', emoji: '🍝',
-    protein: ['ground_beef', 'ground_beef_937', 'ground_turkey', 'chicken_breast'], carb: ['pasta'], vegGrams: 90, vegAllow: ['onion', 'bell_pepper', 'mushrooms'], fat: true, fatAllow: ['olive_oil', 'cheddar'],
+    protein: ['ground_beef', 'ground_beef_937', 'ground_beef_8515', 'ground_beef_8020', 'ground_turkey', 'ground_pork', 'italian_sausage', 'chicken_breast'], carb: ['pasta'], vegGrams: 90, vegAllow: ['onion', 'bell_pepper', 'mushrooms'], fat: true, fatAllow: ['olive_oil', 'cheddar'],
     extras: [{ id: 'marinara', grams: 120 }],
     steps: (n) => [`Boil the ${n.carb}.`, `Brown the ${n.protein} with the ${n.veg}; stir in the marinara and simmer.`, `Toss the sauce with the ${n.carb}${n.fat ? ` and finish with the ${n.fat}` : ''}.`],
   },
@@ -193,7 +200,7 @@ const TEMPLATES: Template[] = [
   },
   {
     id: 'chili', name: 'Hearty bean chili', emoji: '🍲',
-    protein: ['ground_beef_937', 'ground_beef', 'ground_turkey'], carb: ['pinto_beans', 'kidney_beans', 'black_beans'], vegGrams: 120, vegAllow: ['onion', 'bell_pepper', 'tomato', 'jalapeno'],
+    protein: ['ground_beef_937', 'ground_beef', 'ground_beef_8515', 'ground_beef_8020', 'ground_turkey', 'ground_pork'], carb: ['pinto_beans', 'kidney_beans', 'black_beans'], vegGrams: 120, vegAllow: ['onion', 'bell_pepper', 'tomato', 'jalapeno'],
     extras: [{ id: 'tomato_sauce', grams: 150 }],
     steps: (n) => [`Brown the ${n.protein} with the ${n.veg}.`, `Add the ${n.carb}, the tomato sauce, cumin and chili powder.`, `Simmer 15–20 min until thick.`],
   },

@@ -125,6 +125,8 @@ export const GENERIC: FoodBase[] = [
   { name: 'Ribeye steak, raw', per: '100g', cal: 240, p: 18, c: 0, f: 19 },
   { name: 'Chuck roast, raw', per: '100g', cal: 217, p: 18, c: 0, f: 16 },
   { name: 'Chuck roast, cooked', per: '100g', cal: 282, p: 29, c: 0, f: 18 },
+  { name: 'Chuck eye steak, raw', per: '100g', cal: 232, p: 18, c: 0, f: 17 },
+  { name: 'Chuck eye steak, cooked', per: '100g', cal: 296, p: 27, c: 0, f: 20 },
   { name: 'Tri-tip, raw', per: '100g', cal: 137, p: 22, c: 0, f: 5 },
   { name: 'Tri-tip, cooked', per: '100g', cal: 211, p: 26, c: 0, f: 11 },
   { name: 'Top sirloin, raw', per: '100g', cal: 130, p: 22, c: 0, f: 4.5 },

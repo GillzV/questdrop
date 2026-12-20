@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, Linking } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { useStore, today } from './store';
 import { C, F } from './theme';
 import { WeightEntry, FoodEntry } from './types';
 import { rid as apiRid } from './api';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, s } from './ui';
-import { CATALOG, DEFAULT_PICKS, buildOneMeal, amount, niceName, catLabel, Cat, SWAPS, Recipe } from './mealplan';
+import { CATALOG, DEFAULT_PICKS, buildOneMeal, amount, niceName, catLabel, Cat, SWAPS, Recipe, RECIPE_LIBRARY, LIB_RATING, libToRecipe } from './mealplan';
 
 const GREENL = C.ok; // progress accent, on-theme
 
@@ -611,6 +611,59 @@ function MacroRow({ label, g, cal, tot, color }: { label: string; g: number; cal
 /* ---------- Meal / diet planner ---------- */
 const MACRO_COL: Record<Cat, string> = { protein: C.ok, carb: C.warn, fat: '#8ec5ff', veg: '#7fd8a6' };
 
+function RecipeLibraryView({ onAdd, onSave }: { onAdd: (r: Recipe, i: number) => void; onSave: (r: Recipe) => void }) {
+  const [tag, setTag] = useState<string>('All');
+  const [order, setOrder] = useState<number[]>(() => RECIPE_LIBRARY.map((_, i) => i));
+  const tags = ['All', ...Array.from(new Set(RECIPE_LIBRARY.map((r) => r.tag)))];
+  const shuffle = () => setOrder((prev) => [...prev].sort(() => Math.random() - 0.5));
+  const list = order.map((i) => RECIPE_LIBRARY[i]).filter((r) => tag === 'All' || r.tag === tag);
+  const mealIdxByTime = () => { const h = new Date().getHours(); return h < 11 ? 0 : h < 16 ? 1 : h < 21 ? 2 : 3; };
+
+  return (
+    <>
+      <Text style={[s.mut, { marginBottom: 8 }]}>High-protein recipes built into the app — scroll or shuffle. Ingredients and macros are included; steps are written for this app. Not medical advice.</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+        {tags.map((t) => <Chip key={t} label={t} on={tag === t} onPress={() => setTag(t)} />)}
+      </View>
+      <Btn title="🔀  Shuffle recipes" kind="pink" onPress={shuffle} style={{ marginBottom: 10 }} />
+
+      {list.map((r) => {
+        const rating = r.rating ?? LIB_RATING[r.id] ?? 'Solid pick';
+        return (
+          <View key={r.id} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink }}>
+            {/* illustrated header (no scraped photos) */}
+            <View style={{ backgroundColor: C.deep, paddingVertical: 16, alignItems: 'center' }}>
+              <Text style={{ fontSize: 44 }}>{r.emoji}</Text>
+            </View>
+            <View style={{ padding: 14 }}>
+              <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{r.name}</Text>
+              <Text style={{ color: C.pink, fontFamily: F.bodyB, fontSize: 14, marginTop: 2 }}>★ {rating}</Text>
+              <Text style={[s.mut, { marginTop: 2 }]}>{r.tag} · {r.minutes} min · {r.kcal} cal · P{r.p} · C{r.c} · F{r.f} · fiber {r.fiber}g</Text>
+
+              <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>INGREDIENTS</Text>
+              {r.ingredients.map((ing, j) => <Text key={j} style={s.body}>• {ing}</Text>)}
+
+              <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>STEPS</Text>
+              {r.steps.map((st2, j) => <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {st2}</Text>)}
+
+              {r.tiktok ? (
+                <Pressable onPress={() => Linking.openURL(`https://www.tiktok.com/search?q=${encodeURIComponent(r.tiktok!)}`)} style={{ marginTop: 10 }}>
+                  <Text style={{ color: '#8ec5ff', fontFamily: F.bodyB, fontSize: 15 }}>▶ Watch it made on TikTok</Text>
+                </Pressable>
+              ) : null}
+
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+                <Btn title="＋ Add to today" kind="pink" small onPress={() => onAdd(libToRecipe(r), mealIdxByTime())} style={{ flex: 1 }} />
+                <Btn title="♥ Save" kind="line" small onPress={() => onSave(libToRecipe(r))} style={{ flex: 1 }} />
+              </View>
+            </View>
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
 function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePicks, onSaveCount, onAddMeal, onSaveRecipe }: {
   onBack: () => void;
   target: { proteinG: number; carbG: number; fatG: number } | null;
@@ -656,12 +709,20 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
     return { meals, totals };
   }, [tgt?.p, tgt?.c, tgt?.f, sel, splitN, seeds]);
   const cats: Cat[] = ['protein', 'carb', 'veg', 'fat'];
+  const [view, setView] = useState<'planner' | 'library'>('planner');
 
   return (
     <Screen title="Meal plan" onBack={onBack}>
-      {dayTgt == null ? (
+      {/* planner vs recipe library */}
+      <View style={{ marginBottom: 10 }}>
+        <Segmented value={view} options={[['planner', 'Macro planner'], ['library', 'Recipe library']]} onChange={setView} />
+      </View>
+
+      {view === 'library' ? (
+        <RecipeLibraryView onAdd={onAddMeal} onSave={onSaveRecipe} />
+      ) : dayTgt == null ? (
         <Card style={{ borderLeftColor: C.warn }}>
-          <Text style={s.body}>Set a goal weight and pick a calorie plan in the Weight → Overview tab first. Then I can build meals that hit your protein, carb and fat targets.</Text>
+          <Text style={s.body}>Set a goal weight and pick a calorie plan in the Weight → Overview tab first. Then I can build meals that hit your protein, carb and fat targets. (The Recipe library above works without a target.)</Text>
         </Card>
       ) : (
         <>

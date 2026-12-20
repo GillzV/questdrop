@@ -271,6 +271,118 @@ export const niceName = (f: PlanFood) => f.name.replace(/\s*\((cooked|dry|canned
 
 export const catLabel: Record<Cat, string> = { protein: 'Protein', carb: 'Carbs', veg: 'Vegetables', fat: 'Fats & oils' };
 
+/* ---------- curated high-protein recipe library (original recipes) ---------- */
+
+export type LibRecipe = {
+  id: string; name: string; emoji: string; minutes: number; tag: string;
+  kcal: number; p: number; c: number; f: number; fiber: number;
+  ingredients: string[]; steps: string[];
+  rating?: string; // plain-words verdict so you know if it's worth making
+  tiktok?: string; // search term → opens TikTok to watch it made
+};
+
+// Plain-words quality verdicts for the core library (so you know what's worth making).
+export const LIB_RATING: Record<string, string> = {
+  chx_rice_bowl: 'Reliable staple', salmon_quinoa: 'Restaurant-good', yogurt_bowl: 'Easy 5-min win',
+  beef_broccoli: 'Crowd-pleaser', veg_scramble: 'Great breakfast', turkey_chili: 'Meal-prep hero',
+  tuna_pasta: 'Quick & filling', shrimp_rice: 'Light but tasty', cottage_berry: 'Solid snack',
+  protein_pancakes: 'Weekend treat', tofu_noodles: 'Best veggie pick', steak_sweet_potato: 'Hearty favorite',
+  chx_burrito: 'Never disappoints', baked_cod: 'Clean & simple', overnight_oats: 'Set-and-forget',
+  teriyaki_chx: 'Takeout at home', lentil_chx_soup: 'Cozy & cheap', turkey_wrap: 'Fast breakfast',
+};
+
+// Original recipes written for this app (not copied from any site). Macros are per serving, estimated.
+export const RECIPE_LIBRARY: LibRecipe[] = [
+  { id: 'chx_rice_bowl', name: 'Grilled chicken & rice bowl', emoji: '🍗', minutes: 25, tag: 'Lean', kcal: 525, p: 50, c: 58, f: 9,
+    fiber: 4, ingredients: ['170 g chicken breast', '180 g cooked white rice', '120 g broccoli', '1 tsp olive oil', 'Garlic, salt, pepper'],
+    steps: ['Season and grill or pan-sear the chicken, then slice.', 'Steam the broccoli.', 'Serve over rice with the oil and seasonings.'] },
+  { id: 'salmon_quinoa', name: 'Salmon & quinoa plate', emoji: '🐟', minutes: 30, tag: 'Omega-3', kcal: 545, p: 42, c: 42, f: 22,
+    fiber: 6, ingredients: ['170 g salmon fillet', '150 g cooked quinoa', '120 g asparagus', '1 tsp olive oil', 'Lemon, dill'],
+    steps: ['Roast salmon at 400°F / 200°C for ~12 min.', 'Roast asparagus with the oil.', 'Plate over quinoa with lemon and dill.'] },
+  { id: 'yogurt_bowl', name: 'Greek yogurt protein bowl', emoji: '🥣', minutes: 5, tag: 'Breakfast', kcal: 360, p: 32, c: 42, f: 7,
+    fiber: 6, ingredients: ['250 g nonfat Greek yogurt', '1 scoop (30 g) whey (optional)', '1 banana', '15 g almonds', 'Cinnamon'],
+    steps: ['Stir whey into the yogurt.', 'Top with sliced banana, almonds and cinnamon.'] },
+  { id: 'beef_broccoli', name: 'Beef & broccoli stir-fry', emoji: '🥦', minutes: 20, tag: 'Asian', kcal: 485, p: 42, c: 38, f: 17,
+    fiber: 5, ingredients: ['160 g sirloin, sliced', '160 g broccoli', '150 g cooked rice', '20 ml soy sauce', '1 tsp oil, garlic, ginger'],
+    steps: ['Sear the beef hot and fast; set aside.', 'Stir-fry broccoli with garlic and ginger.', 'Return beef, add soy sauce, serve over rice.'] },
+  { id: 'veg_scramble', name: 'Veggie egg scramble & toast', emoji: '🍳', minutes: 12, tag: 'Breakfast', kcal: 385, p: 30, c: 32, f: 15,
+    fiber: 5, ingredients: ['3 large eggs + 2 egg whites', '2 slices bread', '60 g spinach', '40 g bell pepper', '20 g cheddar'],
+    steps: ['Sauté spinach and pepper.', 'Add beaten eggs and scramble; fold in cheese.', 'Serve with toast.'] },
+  { id: 'turkey_chili', name: 'Turkey & bean chili', emoji: '🍲', minutes: 35, tag: 'Meal prep', kcal: 455, p: 42, c: 46, f: 10,
+    fiber: 13, ingredients: ['170 g ground turkey 93/7', '150 g pinto beans', '150 g tomato sauce', '80 g onion', 'Cumin, chili powder'],
+    steps: ['Brown the turkey with onion.', 'Add beans, tomato sauce and spices.', 'Simmer 20 min until thick.'] },
+  { id: 'tuna_pasta', name: 'Tuna pasta salad', emoji: '🥗', minutes: 15, tag: 'No-cook-ish', kcal: 470, p: 40, c: 52, f: 9,
+    fiber: 5, ingredients: ['1 can (140 g) tuna in water', '180 g cooked pasta', '60 g sweetcorn', '50 g Greek yogurt', 'Lemon, herbs'],
+    steps: ['Drain tuna and flake.', 'Toss pasta, tuna, corn and yogurt.', 'Finish with lemon and herbs.'] },
+  { id: 'shrimp_rice', name: 'Garlic shrimp & rice', emoji: '🦐', minutes: 18, tag: 'Lean', kcal: 430, p: 40, c: 52, f: 6,
+    fiber: 3, ingredients: ['200 g shrimp', '180 g cooked rice', '80 g peas', '1 tsp oil', 'Garlic, paprika, lemon'],
+    steps: ['Sauté garlic in the oil.', 'Add shrimp and paprika; cook 3–4 min.', 'Stir through rice and peas, finish with lemon.'] },
+  { id: 'cottage_berry', name: 'Cottage cheese & berry bowl', emoji: '🫐', minutes: 5, tag: 'Snack', kcal: 300, p: 30, c: 30, f: 6,
+    fiber: 5, ingredients: ['250 g lowfat cottage cheese', '100 g mixed berries', '20 g oats', 'Honey (optional)'],
+    steps: ['Spoon cottage cheese into a bowl.', 'Top with berries, oats and a drizzle of honey.'] },
+  { id: 'protein_pancakes', name: 'Protein pancakes', emoji: '🥞', minutes: 15, tag: 'Breakfast', kcal: 420, p: 36, c: 46, f: 9,
+    fiber: 6, ingredients: ['40 g oats', '1 scoop (30 g) whey', '2 eggs', '1 banana', 'Baking powder'],
+    steps: ['Blend everything into a batter.', 'Cook small pancakes on a nonstick pan.', 'Stack and top with fruit.'] },
+  { id: 'tofu_noodles', name: 'Tofu stir-fry noodles', emoji: '🍜', minutes: 20, tag: 'Vegetarian', kcal: 460, p: 30, c: 55, f: 14,
+    fiber: 6, ingredients: ['200 g firm tofu', '150 g cooked rice noodles', '150 g mixed veg', '20 ml soy sauce', '1 tsp sesame oil'],
+    steps: ['Pan-fry cubed tofu until golden.', 'Stir-fry veg; add noodles and soy sauce.', 'Toss with tofu and sesame oil.'] },
+  { id: 'steak_sweet_potato', name: 'Steak & sweet potato', emoji: '🥩', minutes: 30, tag: 'Hearty', kcal: 560, p: 46, c: 45, f: 22,
+    fiber: 7, ingredients: ['180 g sirloin steak', '250 g sweet potato', '120 g green beans', '1 tsp olive oil'],
+    steps: ['Roast sweet potato wedges with the oil.', 'Sear steak to your liking; rest and slice.', 'Steam green beans and plate.'] },
+  { id: 'chx_burrito', name: 'Chicken burrito bowl', emoji: '🌯', minutes: 25, tag: 'Tex-Mex', kcal: 550, p: 46, c: 56, f: 15,
+    fiber: 11, ingredients: ['170 g chicken breast', '120 g black beans', '120 g cooked rice', '60 g salsa', '40 g avocado'],
+    steps: ['Cook chicken with cumin and chili; slice.', 'Warm beans and rice.', 'Build the bowl, top with salsa and avocado.'] },
+  { id: 'baked_cod', name: 'Baked cod & veggies', emoji: '🍋', minutes: 25, tag: 'Lean', kcal: 360, p: 40, c: 24, f: 11,
+    fiber: 6, ingredients: ['200 g cod fillet', '150 g cauliflower', '120 g cherry tomatoes', '1 tsp olive oil', 'Lemon, garlic'],
+    steps: ['Toss veg in the oil and roast at 425°F / 220°C.', 'Add cod for the last 12 min.', 'Finish with lemon and garlic.'] },
+  { id: 'overnight_oats', name: 'Overnight oats with whey', emoji: '🌙', minutes: 5, tag: 'Breakfast', kcal: 440, p: 35, c: 55, f: 10,
+    fiber: 8, ingredients: ['60 g oats', '1 scoop (30 g) whey', '200 ml milk', '1 tbsp peanut butter', 'Berries'],
+    steps: ['Mix oats, whey and milk in a jar.', 'Swirl in peanut butter; chill overnight.', 'Top with berries in the morning.'] },
+  { id: 'teriyaki_chx', name: 'Teriyaki chicken & rice', emoji: '🍱', minutes: 25, tag: 'Asian', kcal: 525, p: 46, c: 60, f: 10,
+    fiber: 4, ingredients: ['180 g chicken breast', '180 g cooked rice', '140 g broccoli & carrots', '30 g teriyaki sauce'],
+    steps: ['Sear chicken; glaze with teriyaki.', 'Steam the veg.', 'Serve over rice with extra sauce.'] },
+  { id: 'lentil_chx_soup', name: 'Chicken & lentil soup', emoji: '🥘', minutes: 35, tag: 'Meal prep', kcal: 400, p: 38, c: 42, f: 8,
+    fiber: 11, ingredients: ['150 g chicken breast', '150 g lentils', '80 g carrots', '80 g celery', '500 ml broth'],
+    steps: ['Simmer lentils in broth with carrots and celery.', 'Add diced chicken; cook until done.', 'Season and serve.'] },
+  { id: 'turkey_wrap', name: 'Turkey & egg breakfast wrap', emoji: '🌮', minutes: 12, tag: 'Breakfast', kcal: 430, p: 36, c: 36, f: 16,
+    fiber: 5, ingredients: ['100 g ground turkey 93/7', '2 eggs', '1 flour tortilla', '30 g cheddar', '40 g spinach'],
+    steps: ['Brown the turkey.', 'Scramble eggs with spinach.', 'Fill the tortilla with turkey, eggs and cheese; roll.'] },
+
+  // ---- viral / TikTok high-protein (original steps; links open TikTok to watch it made) ----
+  { id: 'cc_icecream', name: 'Cottage cheese ice cream', emoji: '🍦', minutes: 5, tag: 'Viral', rating: 'Viral for a reason', tiktok: 'cottage cheese ice cream', kcal: 250, p: 28, c: 22, f: 6,
+    fiber: 1, ingredients: ['250 g cottage cheese', '1 scoop (30 g) whey or 2 tbsp honey', '1 tbsp peanut butter', 'Pinch of salt'],
+    steps: ['Blend everything completely smooth.', 'Fold in any toppings (chocolate chips, fruit).', 'Freeze 3–4 hours, stirring once, until scoopable.'] },
+  { id: 'baked_oats', name: 'Protein baked oats', emoji: '🧁', minutes: 30, tag: 'Viral', rating: 'Cake for breakfast', tiktok: 'protein baked oats', kcal: 390, p: 26, c: 50, f: 9,
+    fiber: 6, ingredients: ['40 g oats', '1 scoop (30 g) whey', '1 egg', '1 banana', '1 tsp baking powder', '60 ml milk'],
+    steps: ['Blend into a batter.', 'Pour into a greased ramekin.', 'Bake at 350°F / 180°C for 20–25 min until set.'] },
+  { id: 'cc_flatbread', name: 'Cottage cheese flatbread', emoji: '🫓', minutes: 40, tag: 'Viral', rating: 'Easy, high protein', tiktok: 'cottage cheese flatbread', kcal: 220, p: 24, c: 8, f: 10,
+    fiber: 1, ingredients: ['150 g cottage cheese', '1 egg', 'Garlic powder, salt', '15 g parmesan (optional)'],
+    steps: ['Blend cottage cheese and egg smooth; season.', 'Spread thin on a lined tray.', 'Bake at 350°F / 180°C ~30 min until golden; use as a wrap or pizza base.'] },
+  { id: 'dense_bean', name: 'Dense bean salad', emoji: '🫘', minutes: 15, tag: 'Viral', rating: 'Meal-prep hero', tiktok: 'dense bean salad', kcal: 410, p: 20, c: 46, f: 15,
+    fiber: 16, ingredients: ['150 g chickpeas', '120 g black beans', '80 g bell pepper', '60 g cucumber', '40 g feta', '2 tbsp olive oil + lemon'],
+    steps: ['Dice all the veg small.', 'Toss beans, veg and feta.', 'Dress with olive oil, lemon, salt; keeps 4 days.'] },
+  { id: 'yogurt_bark', name: 'Greek yogurt bark', emoji: '🍫', minutes: 5, tag: 'Viral', rating: 'Great frozen snack', tiktok: 'greek yogurt bark', kcal: 180, p: 16, c: 20, f: 4,
+    fiber: 2, ingredients: ['300 g Greek yogurt', '1 tbsp honey', '80 g berries', '15 g dark chocolate'],
+    steps: ['Mix yogurt and honey; spread on a lined tray.', 'Scatter berries and chopped chocolate.', 'Freeze 3 hours; break into pieces.'] },
+  { id: 'protein_cookiedough', name: 'Protein cookie dough', emoji: '🍪', minutes: 10, tag: 'Viral', rating: 'Dessert that counts', tiktok: 'protein cookie dough', kcal: 300, p: 22, c: 28, f: 12,
+    fiber: 6, ingredients: ['120 g chickpeas', '2 tbsp peanut butter', '1 scoop (30 g) whey', '1 tbsp maple syrup', '15 g chocolate chips'],
+    steps: ['Blend chickpeas, PB, whey and syrup smooth.', 'Stir in chocolate chips.', 'Chill 20 min and eat by the spoon.'] },
+  { id: 'cc_alfredo', name: 'Cottage cheese chicken alfredo', emoji: '🍝', minutes: 25, tag: 'Viral', rating: 'Creamy, huge protein', tiktok: 'cottage cheese alfredo', kcal: 560, p: 55, c: 50, f: 14,
+    fiber: 4, ingredients: ['170 g chicken breast', '200 g cottage cheese', '180 g cooked pasta', '20 g parmesan', 'Garlic, salt, pepper'],
+    steps: ['Blend cottage cheese with garlic and parmesan into a smooth sauce.', 'Cook and slice the chicken.', 'Warm the sauce, toss with pasta and chicken (don’t boil it).'] },
+  { id: 'egg_bites', name: 'Egg white veggie bites', emoji: '🧈', minutes: 25, tag: 'Viral', rating: 'Grab-and-go', tiktok: 'egg white bites', kcal: 160, p: 20, c: 5, f: 7,
+    fiber: 1, ingredients: ['6 egg whites (or 180 ml carton)', '40 g spinach', '40 g bell pepper', '30 g cheddar'],
+    steps: ['Whisk egg whites; stir in chopped veg and cheese.', 'Pour into a muffin tin.', 'Bake at 350°F / 180°C for 18–20 min.'] },
+  { id: 'marry_me_chx', name: '“Marry Me” chicken', emoji: '🍗', minutes: 30, tag: 'Viral', rating: 'Rich, date-night', tiktok: 'marry me chicken', kcal: 520, p: 48, c: 12, f: 30,
+    fiber: 2, ingredients: ['200 g chicken breast', '120 ml light cream', '30 g sun-dried tomatoes', '20 g parmesan', 'Garlic, basil, chili flakes'],
+    steps: ['Sear seasoned chicken; set aside.', 'Simmer cream, parmesan, garlic and sun-dried tomatoes.', 'Return chicken, spoon over sauce, finish with basil.'] },
+];
+
+// Adapt a library recipe to the shared Recipe shape (for add-to-tracker / save).
+export function libToRecipe(l: LibRecipe): Recipe {
+  return { name: l.name, emoji: l.emoji, ingredients: [], steps: l.steps, macros: { cal: l.kcal, p: l.p, c: l.c, f: l.f, fiber: l.fiber } };
+}
+
 export const SWAPS: { from: string; to: string; why: string }[] = [
   { from: 'Sour cream or mayo', to: 'Plain Greek yogurt', why: 'same creamy, way more protein, less fat' },
   { from: 'Regular pasta', to: 'Chickpea or lentil pasta', why: 'about 2× the protein and more fiber' },

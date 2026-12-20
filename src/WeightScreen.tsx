@@ -3,9 +3,10 @@ import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { useStore, today } from './store';
 import { C, F } from './theme';
-import { WeightEntry } from './types';
+import { WeightEntry, FoodEntry } from './types';
+import { rid as apiRid } from './api';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, s } from './ui';
-import { CATALOG, DEFAULT_PICKS, buildMeals, amount, catLabel, Cat, SWAPS } from './mealplan';
+import { CATALOG, DEFAULT_PICKS, buildOneMeal, amount, niceName, catLabel, Cat, SWAPS, Recipe } from './mealplan';
 
 const GREENL = C.ok; // progress accent, on-theme
 
@@ -150,6 +151,20 @@ export function WeightScreen({ onBack }: { onBack: () => void }) {
         eaten={eatenToday}
         onSavePicks={(ids) => st.saveProfile({ mealPicks: ids })}
         onSaveCount={(n) => st.saveProfile({ mealCount: n })}
+        onAddMeal={(r, i) => {
+          const m: FoodEntry['meal'] = (['breakfast', 'lunch', 'dinner', 'snack', 'snack', 'snack'][i] as FoodEntry['meal']) ?? 'snack';
+          const e: FoodEntry = {
+            id: apiRid(), day: today(), meal: m, name: r.name,
+            calories: Math.round(r.macros.cal), protein: Math.round(r.macros.p), carbs: Math.round(r.macros.c), fat: Math.round(r.macros.f),
+            servings: 1, amount: 1, unit: 'serving', barcode: null, at: Date.now(), fiber: Math.round(r.macros.fiber),
+          };
+          st.addFood(e);
+          st.showToast(`Added “${r.name}” to today`);
+        }}
+        onSaveRecipe={(r) => {
+          st.saveMyFood({ id: apiRid(), name: r.name, per: 'serving', cal: Math.round(r.macros.cal), p: Math.round(r.macros.p), c: Math.round(r.macros.c), f: Math.round(r.macros.f), gramsPerServing: null, barcode: null, fiber: Math.round(r.macros.fiber) } as any);
+          st.showToast(`Saved “${r.name}” to My Foods`);
+        }}
       />
     );
   }
@@ -596,7 +611,7 @@ function MacroRow({ label, g, cal, tot, color }: { label: string; g: number; cal
 /* ---------- Meal / diet planner ---------- */
 const MACRO_COL: Record<Cat, string> = { protein: C.ok, carb: C.warn, fat: '#8ec5ff', veg: '#7fd8a6' };
 
-function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePicks, onSaveCount }: {
+function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePicks, onSaveCount, onAddMeal, onSaveRecipe }: {
   onBack: () => void;
   target: { proteinG: number; carbG: number; fatG: number } | null;
   cal: number | null;
@@ -605,10 +620,12 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
   eaten: { cal: number; p: number; c: number; f: number };
   onSavePicks: (ids: string[]) => void;
   onSaveCount: (n: number) => void;
+  onAddMeal: (r: Recipe, i: number) => void;
+  onSaveRecipe: (r: Recipe) => void;
 }) {
   const [sel, setSel] = useState<string[]>(picks);
   const [nMeals, setNMeals] = useState(Math.max(1, Math.min(6, mealCount || 3)));
-  const [shuffle, setShuffle] = useState(0);
+  const [seeds, setSeeds] = useState<number[]>(() => Array.from({ length: 6 }, (_, i) => i));
   const [swapsOpen, setSwapsOpen] = useState(false);
   const [mode, setMode] = useState<'day' | 'left'>('day');
 
@@ -618,6 +635,8 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
     onSavePicks(next);
   };
   const setCount = (n: number) => { setNMeals(n); onSaveCount(n); };
+  const regenAll = () => setSeeds((prev) => prev.map(() => Math.floor(Math.random() * 100000)));
+  const regenOne = (i: number) => setSeeds((prev) => prev.map((v, j) => (j === i ? v + 1 + Math.floor(Math.random() * 7) : v)));
 
   const dayTgt = target ? { p: target.proteinG, c: target.carbG, f: target.fatG } : null;
   // "Fit calories left" uses your pre-exercise target minus what you've already eaten today.
@@ -627,9 +646,16 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
   const useCal = mode === 'left' ? leftCal : cal;
   // In "left" mode, default to one upcoming meal; in day mode, the chosen count.
   const splitN = mode === 'left' ? Math.min(nMeals, 2) : nMeals;
-  const plan = useMemo(() => (tgt && (tgt.p + tgt.c + tgt.f) > 0 ? buildMeals(tgt, sel, splitN, shuffle) : null), [tgt?.p, tgt?.c, tgt?.f, sel, splitN, shuffle]);
+  // Build each meal independently so one can be re-rolled without touching the others.
+  const plan = useMemo(() => {
+    if (!tgt || tgt.p + tgt.c + tgt.f <= 0) return null;
+    const per = { p: tgt.p / splitN, c: tgt.c / splitN, f: tgt.f / splitN };
+    const meals = Array.from({ length: splitN }, (_, i) => buildOneMeal(per, sel, seeds[i] ?? i)).filter(Boolean) as Recipe[];
+    if (!meals.length) return null;
+    const totals = meals.reduce((a, m) => ({ cal: a.cal + m.macros.cal, p: a.p + m.macros.p, c: a.c + m.macros.c, f: a.f + m.macros.f, fiber: a.fiber + m.macros.fiber }), { cal: 0, p: 0, c: 0, f: 0, fiber: 0 });
+    return { meals, totals };
+  }, [tgt?.p, tgt?.c, tgt?.f, sel, splitN, seeds]);
   const cats: Cat[] = ['protein', 'carb', 'veg', 'fat'];
-  const spent = mode === 'left' && cal != null;
 
   return (
     <Screen title="Meal plan" onBack={onBack}>
@@ -689,7 +715,7 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
             </View>
           ))}
 
-          <Btn title="🔀  Generate recipes" kind="pink" onPress={() => setShuffle((v) => v + 1)} style={{ marginTop: 10 }} />
+          <Btn title="🔀  Generate recipes" kind="pink" onPress={regenAll} style={{ marginTop: 10 }} />
 
           {/* recipes */}
           {plan && plan.meals.length ? (
@@ -698,13 +724,15 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
               {plan.meals.map((m, i) => (
                 <View key={i} style={{ backgroundColor: C.nav, padding: 14, marginBottom: 8, borderLeftWidth: 3, borderLeftColor: C.pink }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                    <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{m.emoji} {m.name}</Text>
-                    <Text style={s.mut}>Meal {i + 1}</Text>
+                    <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22, flex: 1 }}>{m.emoji} {m.name}</Text>
+                    <Pressable onPress={() => regenOne(i)} hitSlop={8} style={{ paddingHorizontal: 8, paddingVertical: 2 }}>
+                      <Text style={{ color: C.pink, fontFamily: F.bodyB, fontSize: 14 }}>🔄 Swap</Text>
+                    </Pressable>
                   </View>
-                  <Text style={[s.mut, { marginBottom: 8 }]}>{Math.round(m.macros.cal)} cal · P{Math.round(m.macros.p)} · C{Math.round(m.macros.c)} · F{Math.round(m.macros.f)}</Text>
+                  <Text style={[s.mut, { marginBottom: 8 }]}>Meal {i + 1} · {Math.round(m.macros.cal)} cal · P{Math.round(m.macros.p)} · C{Math.round(m.macros.c)} · F{Math.round(m.macros.f)}</Text>
                   {m.ingredients.map((it) => (
                     <View key={it.food.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 }}>
-                      <Text style={[s.body, { flex: 1 }]}>• {it.food.name}</Text>
+                      <Text style={[s.body, { flex: 1 }]}>• {niceName(it.food)}</Text>
                       <Text style={{ color: C.ink, fontFamily: F.bodyB, fontSize: 15 }}>{amount(it)}</Text>
                     </View>
                   ))}
@@ -712,6 +740,10 @@ function MealPlanScreen({ onBack, target, cal, picks, mealCount, eaten, onSavePi
                   {m.steps.map((st2, j) => (
                     <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {st2}</Text>
                   ))}
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    <Btn title="＋ Add to today" kind="pink" small onPress={() => onAddMeal(m, i)} style={{ flex: 1 }} />
+                    <Btn title="♥ Save" kind="line" small onPress={() => onSaveRecipe(m)} style={{ flex: 1 }} />
+                  </View>
                 </View>
               ))}
 

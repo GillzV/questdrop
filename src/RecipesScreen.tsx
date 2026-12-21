@@ -10,6 +10,7 @@ import { FoodEntry, UserRecipe, RecipeItem } from './types';
 import { RECIPE_LIBRARY, LIB_RATING, LibRecipe } from './mealplan';
 
 const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode });
+const hitMicros = (h: FoodHit) => ({ fiber: h.fiber, sugar: h.sugar, sodium: h.sodium, potassium: h.potassium, calcium: h.calcium, iron: h.iron, vitC: h.vitC, vitD: h.vitD });
 const itemToBase = (i: RecipeItem): FoodBase => ({ name: i.name, per: i.per, cal: i.cal, p: i.p, c: i.c, f: i.f, gramsPerServing: i.gramsPerServing, barcode: null });
 type Row = { id: string; base: FoodBase; amount: number; unit: string };
 
@@ -159,7 +160,14 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
     setScan(false);
     const known = Object.values(st.savedFoods).find((f: any) => f.barcode === code);
     if (known) { addBase({ name: known.name, per: known.per, cal: known.cal, p: known.p, c: known.c, f: known.f, gramsPerServing: known.gramsPerServing, barcode: known.barcode }); return; }
-    try { const h = await lookupBarcode(code); if (h) addBase(hitToBase(h)); else setErr('Barcode not found — search by name instead.'); } catch { setErr('Lookup failed — search by name instead.'); }
+    try {
+      const h = await lookupBarcode(code);
+      if (h) {
+        addBase(hitToBase(h));
+        // Cache to the on-device database so it's searchable by name next time.
+        st.saveMyFood({ id: rid(), name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode, ...hitMicros(h) });
+      } else setErr('Barcode not found — search by name instead.');
+    } catch { setErr('Lookup failed — search by name instead.'); }
   };
 
   const results = useMemo(() => {

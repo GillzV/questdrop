@@ -471,7 +471,14 @@ function AddFood({ visible, day, onClose }: { visible: boolean; day: string; onC
     setScan(false); setSearching(true); setErr('');
     const known = Object.values(st.savedFoods).find((f) => f.barcode === code);
     if (known) { pick(savedToBase(known)); setSearching(false); return; }
-    try { const h = await lookupBarcode(code); if (h) pick(hitToBase(h)); else setErr('Not in the database. Type it in below and it’ll be saved.'); }
+    try {
+      const h = await lookupBarcode(code);
+      if (h) {
+        pick(hitToBase(h));
+        // Cache to the on-device database so it's searchable by name next time.
+        st.saveMyFood({ id: rid(), name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode, ...pickMicros(h) });
+      } else setErr('Not in the database. Type it in below and it’ll be saved.');
+    }
     catch { setErr('Couldn’t look it up (no internet?).'); }
     setSearching(false);
   };

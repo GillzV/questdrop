@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quest Drop",
     "slug": "questdrop",
-    "version": "1.40.0",
+    "version": "1.41.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -41,7 +41,11 @@
       "react-native-health-connect",
       [
         "expo-build-properties",
-        { "android": { "minSdkVersion": 26 } }
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
       ],
       [
         "expo-location",
@@ -85,7 +89,14 @@
           "cameraPermission": "Scan food barcodes."
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Quest Drop uses the microphone so you can speak your food list to log it.",
+          "speechRecognitionPermission": "Quest Drop uses speech recognition to turn what you say into food entries."
+        }
+      ]
     ],
     "owner": "gillz",
     "extra": {

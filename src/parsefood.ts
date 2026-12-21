@@ -20,47 +20,60 @@ const COUNT_WORDS = ['egg', 'eggs', 'piece', 'pieces', 'slice', 'slices', 'banan
 // turn words like "three" into 3 (small set, enough for speech)
 const WORD_NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, half: 0.5 };
 
+// filler / connective words to drop so "um, add like about 500 grams of ground beef" still works
+const FILLER = new Set([
+  'um', 'uh', 'er', 'like', 'so', 'okay', 'ok', 'well', 'just', 'please', 'then', 'next', 'also',
+  'add', 'log', 'put', 'track', 'ate', 'had', 'eat', 'eating', 'have', 'having', 'got', 'take',
+  'i', 'me', 'my', 'some', 'the', 'is', 'was', 'be', 'gonna', 'going', 'to', 'for', 'about',
+  'roughly', 'around', 'approximately', 'approx', 'that', 'this', 'with', 'plus', 'another',
+]);
+
 export function parseFoodList(input: string): ParsedItem[] {
-  // split on newlines, commas, semicolons, and the word "and"
-  const chunks = input
-    .replace(/\band\b/gi, ',')
-    .split(/[\n,;]+/)
-    .map((c) => c.trim())
+  // normalize: commas / semicolons / "and" become hard separators; split a number
+  // stuck to a unit ("500g") apart; everything lowercased, punctuation stripped.
+  const SEP = '\u0001';
+  const toks = input
+    .toLowerCase()
+    .replace(/\band\b/g, SEP)
+    .replace(/[,;\n]+/g, SEP)
+    .replace(/(\d)([a-z])/g, '$1 $2') // 500g -> 500 g
+    .replace(/[^\w.\u0001]+/g, ' ')
+    .split(/\s+/)
     .filter(Boolean);
 
   const items: ParsedItem[] = [];
-  for (const raw of chunks) {
-    let chunk = raw.toLowerCase().replace(/[=:]/g, ' ');
-    // find a number: digits (1.5, 1,5) or a number word
-    let amount: number | null = null;
-    let unit = '';
-    // digit + optional unit, anywhere in the chunk
-    const m = chunk.match(/(\d+(?:[.,]\d+)?)\s*([a-z]+)?/);
-    if (m) {
-      amount = parseFloat(m[1].replace(',', '.'));
-      const u = m[2] && UNIT_SYNONYMS[m[2]];
-      if (u) unit = u;
-    } else {
-      // leading number word e.g. "three eggs"
-      const w = chunk.split(/\s+/).find((t) => WORD_NUM[t] != null);
-      if (w) amount = WORD_NUM[w];
+  let nameWords: string[] = [];
+  let amount: number | null = null;
+  let unit = '';
+
+  const flush = () => {
+    const name = nameWords.filter((t) => !FILLER.has(t) && t !== 'of').join(' ').trim();
+    if (name) {
+      const isCount = !unit && COUNT_WORDS.some((w) => name.includes(w));
+      let a = amount, u = unit;
+      if (u === 'kg' && a != null) { a *= 1000; u = 'g'; }
+      if (u === 'l' && a != null) { a *= 1000; u = 'ml'; }
+      items.push({ query: name, amount: a ?? (isCount ? 1 : 100), unit: u, isCount });
     }
+    nameWords = []; amount = null; unit = '';
+  };
 
-    // strip the number + unit + number-word tokens to leave the food name
-    let name = chunk
-      .replace(/\d+(?:[.,]\d+)?/g, ' ')
-      .split(/\s+/)
-      .filter((t) => t && !UNIT_SYNONYMS[t] && WORD_NUM[t] == null && t !== 'of')
-      .join(' ')
-      .trim();
-    if (!name) continue;
-
-    const isCount = !unit && COUNT_WORDS.some((w) => name.includes(w));
-    // kg / l → base units
-    if (unit === 'kg' && amount != null) { amount *= 1000; unit = 'g'; }
-    if (unit === 'l' && amount != null) { amount *= 1000; unit = 'ml'; }
-
-    items.push({ query: name, amount: amount ?? (isCount ? 1 : 100), unit, isCount });
+  for (const tok of toks) {
+    if (tok === SEP) { flush(); continue; }
+    const num = /^\d+(?:\.\d+)?$/.test(tok) ? parseFloat(tok) : WORD_NUM[tok];
+    if (num != null && !(tok === 'a' || tok === 'an')) {
+      if (amount != null) flush(); // a second number starts a new item
+      amount = num; continue;
+    }
+    if (UNIT_SYNONYMS[tok]) {
+      if (amount != null && !unit) { unit = UNIT_SYNONYMS[tok]; if (nameWords.length) flush(); }
+      continue;
+    }
+    if (FILLER.has(tok)) continue;
+    // a name word; if we already have a complete name+amount, this begins the next item
+    if (amount != null && nameWords.length) flush();
+    nameWords.push(tok);
   }
+  flush();
   return items;
 }

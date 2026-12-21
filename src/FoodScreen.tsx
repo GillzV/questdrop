@@ -12,6 +12,7 @@ import { burnKcal, minutesFor, searchActivities, stepsBurnKcal } from './activit
 import { healthAvailable, syncTodaySteps } from './health';
 import { workoutBurnKcal } from './strength';
 import { scanMeal, ScannedItem } from './gemini';
+import { QuickAddFood } from './QuickAddFood';
 import { pickPhoto } from './photo';
 import type { FoodEntry, SavedFood } from './types';
 
@@ -657,6 +658,7 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
   const st = useStore();
   const [offset, setOffset] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [quick, setQuick] = useState(false);
   const [goalEdit, setGoalEdit] = useState(false);
   const [goalText, setGoalText] = useState('');
   const date = new Date(); date.setDate(date.getDate() + offset);
@@ -719,7 +721,10 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
           </View>
         ) : null}
       </Card>
-      <Btn title="+ Add food" kind="pink" onPress={() => setAdding(true)} style={{ marginBottom: 6 }} />
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
+        <Btn title="+ Add food" kind="pink" onPress={() => setAdding(true)} style={{ flex: 1 }} />
+        <Btn title="🎤 Quick add" onPress={() => setQuick(true)} style={{ flex: 1 }} />
+      </View>
       {MEALS.map(([k, l]) => {
         const xs = entries.filter((f) => f.meal === k);
         const cal = xs.reduce((a, f) => a + f.calories * mult(f), 0);
@@ -755,6 +760,7 @@ export function FoodScreen({ onBack }: { onBack: () => void }) {
       <DataKeyRow />
       <Text style={[s.mut, { marginTop: 10 }]}>Your food log is private — only you can see it. Search uses Open Food Facts (US), plus USDA FoodData Central when a key is added. Exercise calories are estimates based on your weight.</Text>
       <AddFood visible={adding} day={day} onClose={() => setAdding(false)} />
+      <QuickAddFood visible={quick} day={day} onClose={() => setQuick(false)} />
       <LogExercise visible={exOpen} day={day} onClose={() => setExOpen(false)} />
     </Screen>
   );

@@ -7,7 +7,7 @@ import { rid, searchFoods } from './api';
 import { FoodBase, scale, searchGeneric, unitsFor, defaultUnit } from './foods';
 import { FoodEntry } from './types';
 import { parseFoodList } from './parsefood';
-import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
+import { MicButton } from './MicButton';
 
 type Match = { id: string; query: string; base: FoodBase | null; amount: number; unit: string };
 
@@ -24,32 +24,8 @@ export function QuickAddFood({ visible, day, onClose }: { visible: boolean; day:
   const [text, setText] = useState('');
   const [matches, setMatches] = useState<Match[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [interim, setInterim] = useState('');
-  const [micErr, setMicErr] = useState('');
 
-  React.useEffect(() => { if (visible) { setText(''); setMatches(null); setInterim(''); setMicErr(''); } else if (listening) { try { ExpoSpeechRecognitionModule.stop(); } catch {} } }, [visible]);
-
-  // live dictation → append finalized phrases, show interim text
-  useSpeechRecognitionEvent('result', (e: any) => {
-    const t = e.results?.[0]?.transcript ?? '';
-    if (!t) return;
-    if (e.isFinal) { setText((prev) => (prev ? prev.trim() + ', ' : '') + t); setInterim(''); }
-    else setInterim(t);
-  });
-  useSpeechRecognitionEvent('end', () => { setListening(false); setInterim(''); });
-  useSpeechRecognitionEvent('error', (e: any) => { setListening(false); setInterim(''); setMicErr(e?.message || e?.error || 'Mic error — try typing.'); });
-
-  const toggleMic = async () => {
-    if (listening) { try { ExpoSpeechRecognitionModule.stop(); } catch {} setListening(false); return; }
-    setMicErr('');
-    try {
-      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      if (!perm.granted) { setMicErr('Microphone permission is needed to talk. You can still type.'); return; }
-      setListening(true); setInterim('');
-      ExpoSpeechRecognitionModule.start({ lang: 'en-US', interimResults: true, continuous: true, addsPunctuation: true });
-    } catch { setMicErr('Voice input isn’t available on this build — type instead.'); setListening(false); }
-  };
+  React.useEffect(() => { if (visible) { setText(''); setMatches(null); } }, [visible]);
 
   const parse = async () => {
     const parsed = parseFoodList(text);
@@ -86,12 +62,9 @@ export function QuickAddFood({ visible, day, onClose }: { visible: boolean; day:
 
   return (
     <Sheet visible={visible} onClose={onClose} eyebrow="Quick add" title="Say or type a list" lead="List everything at once — each item logs separately. Tap the mic and just talk; filler words are fine.">
-      <Pressable onPress={toggleMic} style={{ backgroundColor: listening ? C.bad : C.nav, borderWidth: 1, borderColor: listening ? C.bad : C.line, paddingVertical: 14, alignItems: 'center', marginBottom: 10 }}>
-        <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 18 }}>{listening ? '●  Listening… tap to stop' : '🎤  Hold a convo — tap to talk'}</Text>
-        {listening ? <Text style={[s.mut, { marginTop: 2 }]}>Say: “ground beef 500 grams, pasta 454 grams, three eggs”</Text> : null}
-      </Pressable>
-      {interim ? <Text style={[s.mut, { marginBottom: 6, fontStyle: 'italic' }]}>“{interim}”…</Text> : null}
-      {micErr ? <Text style={[s.mut, { color: C.bad, marginBottom: 6 }]}>{micErr}</Text> : null}
+      <View style={{ marginBottom: 10 }}>
+        <MicButton label="🎤  Hold a convo — tap to talk" sub="Say: “ground beef 500 grams, pasta 454 grams, three eggs”" onPhrase={(t) => setText((prev) => (prev ? prev.trim() + ', ' : '') + t)} />
+      </View>
       <Field value={text} onChangeText={setText} multiline placeholder={'ground beef 500 g\npasta 454 g\n3 eggs\ngreat value rice 1 cup'} style={{ minHeight: 110 }} />
       <Btn title={busy ? 'Matching…' : '✨  Parse list'} kind="pink" onPress={parse} disabled={busy || !text.trim()} style={{ marginTop: 10 }} />
 

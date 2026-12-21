@@ -12,6 +12,8 @@ import { pickPhoto } from './photo';
 import { est1RMForLift, matchLift, strengthForSets, workoutBurnKcal } from './strength';
 import { Plan, PLANS, PlanLift } from './plans';
 import type { Workout, WorkoutSet } from './types';
+import { MicButton } from './MicButton';
+import { parseWorkout } from './parseworkout';
 
 const DRAFT = 'qd.gym.draft';
 
@@ -114,6 +116,16 @@ function LogTab({ edit, onDoneEdit }: { edit?: Workout | null; onDoneEdit?: () =
     setSets([...sets, last[ex] ? { ...last[ex] } : { exercise: ex, weight: 45, reps: 10 }]);
   };
   const upd = (i: number, p: Partial<WorkoutSet>) => setSets(sets.map((x, j) => (j === i ? { ...x, ...p } : x)));
+
+  // Voice: speak exercises + sets → append them (weights assumed in your current unit).
+  const addSpokenSets = (text: string) => {
+    const parsed = parseWorkout(text);
+    if (!parsed.length) return;
+    const toAdd: WorkoutSet[] = [];
+    for (const p of parsed) for (let k = 0; k < p.count; k++) toAdd.push({ exercise: p.exercise, weight: p.weight, reps: p.reps });
+    setSets((prev) => [...prev, ...toAdd]);
+    if (!started) setStarted(Date.now());
+  };
   const volume = sets.reduce((a, x) => a + x.weight * x.reps, 0);
 
   return (
@@ -144,6 +156,9 @@ function LogTab({ edit, onDoneEdit }: { edit?: Workout | null; onDoneEdit?: () =
           <StrengthLine exercise={ex} sets={sets} unit={unit} />
         </Card>
       ))}
+      <View style={{ marginBottom: 10 }}>
+        <MicButton label="🎤  Speak your sets" sub="Say: “bench press 3 sets of 10 at 185, squats 5 by 5 at 225”" onPhrase={addSpokenSets} />
+      </View>
       <Btn title="+ Add exercise" kind={sets.length ? 'line' : 'pink'} onPress={() => setPick(true)} style={{ marginBottom: 10 }} />
       {sets.length ? (
         <>

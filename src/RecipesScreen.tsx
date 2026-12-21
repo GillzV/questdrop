@@ -8,6 +8,8 @@ import { FoodBase, scale, searchGeneric, unitsFor, defaultUnit, amountLabel } fr
 import { Scanner } from './FoodScreen';
 import { FoodEntry, UserRecipe, RecipeItem } from './types';
 import { RECIPE_LIBRARY, LIB_RATING, LibRecipe } from './mealplan';
+import { parseFoodList } from './parsefood';
+import { MicButton } from './MicButton';
 
 const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode });
 const hitMicros = (h: FoodHit) => ({ fiber: h.fiber, sugar: h.sugar, sodium: h.sodium, potassium: h.potassium, calcium: h.calcium, iron: h.iron, vitC: h.vitC, vitD: h.vitD });
@@ -155,7 +157,21 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
     return () => clearTimeout(t);
   }, [q]);
 
-  const addBase = (b: FoodBase) => { setRows((r) => [...r, { id: rid(), base: b, amount: b.per === '100g' ? 100 : 1, unit: defaultUnit(b) }]); setQ(''); setOnline([]); setErr(''); };
+  const addBase = (b: FoodBase, amount?: number, unit?: string) => { setRows((r) => [...r, { id: rid(), base: b, amount: amount ?? (b.per === '100g' ? 100 : 1), unit: unit ?? defaultUnit(b) }]); setQ(''); setOnline([]); setErr(''); };
+
+  // Voice: speak a list of ingredients → match each and add as rows with amounts.
+  const addSpoken = async (text: string) => {
+    for (const it of parseFoodList(text)) {
+      const saved = Object.values(st.savedFoods).find((f: any) => f.name.toLowerCase().includes(it.query));
+      let base: FoodBase | null = saved ? { name: saved.name, per: saved.per, cal: saved.cal, p: saved.p, c: saved.c, f: saved.f, gramsPerServing: saved.gramsPerServing, barcode: saved.barcode } : (searchGeneric(it.query)[0] ?? null);
+      if (!base) { try { const h = (await searchFoods(it.query, st.profile?.usdaKey))[0]; if (h) base = hitToBase(h); } catch {} }
+      if (base) {
+        const avail = unitsFor(base);
+        const unit = it.unit && avail.includes(it.unit) ? it.unit : (it.isCount && avail.includes('serving') ? 'serving' : defaultUnit(base));
+        addBase(base, it.amount, unit);
+      } else setErr(`Couldn’t match “${it.query}” — search for it below.`);
+    }
+  };
   const onCode = async (code: string) => {
     setScan(false);
     const known = Object.values(st.savedFoods).find((f: any) => f.barcode === code);
@@ -198,7 +214,10 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
       <Label>Emoji (optional)</Label>
       <Field value={emoji} onChangeText={setEmoji} placeholder="🌯" maxLength={4} />
 
-      <Label hint="search or scan a barcode">Ingredients</Label>
+      <Label hint="say, search or scan">Ingredients</Label>
+      <View style={{ marginBottom: 8 }}>
+        <MicButton label="🎤  Speak ingredients" sub="Say: “chicken breast 170 grams, rice 1 cup, salsa 60 grams”" onPhrase={addSpoken} />
+      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}><Field value={q} onChangeText={setQ} placeholder="Search: ground beef, Ragu, pasta…" /></View>
         <Pressable onPress={() => setScan(true)} style={{ width: 48, backgroundColor: C.nav, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.line }}>

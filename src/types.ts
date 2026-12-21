@@ -112,13 +112,20 @@ export type Profile = {
   myRecipes?: UserRecipe[]; // user-created recipes (ingredients + steps + macros)
 };
 
+export type RecipeItem = {
+  name: string; per: '100g' | 'serving'; cal: number; p: number; c: number; f: number;
+  gramsPerServing: number | null; amount: number; unit: string;
+};
+
 export type UserRecipe = {
   id: string;
   name: string;
   emoji?: string;
-  ingredients: string[];
+  ingredients: string[]; // display lines
   steps: string[];
   kcal?: number; p?: number; c?: number; f?: number;
+  servings?: number;
+  items?: RecipeItem[]; // structured ingredients (for macro auto-calc + editing)
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

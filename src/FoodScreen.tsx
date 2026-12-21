@@ -23,7 +23,7 @@ const pickMicros = (o: any) => { const r: any = {}; for (const k of MICROS) if (
 const savedToBase = (f: SavedFood): FoodBase => ({ name: f.name, per: f.per, cal: f.cal, p: f.p, c: f.c, f: f.f, gramsPerServing: f.gramsPerServing, barcode: f.barcode, ...pickMicros(f) });
 const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode, ...pickMicros(h) });
 
-function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () => void; onCode: (c: string) => void }) {
+export function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () => void; onCode: (c: string) => void }) {
   const [perm, request] = useCameraPermissions();
   const ins = useSafeAreaInsets();
   const done = useRef(false);

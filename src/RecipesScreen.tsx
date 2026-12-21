@@ -1,11 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
-import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, s } from './ui';
+import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { useStore, today } from './store';
-import { rid } from './api';
-import { FoodEntry, UserRecipe } from './types';
+import { rid, searchFoods, lookupBarcode, FoodHit } from './api';
+import { FoodBase, scale, searchGeneric, unitsFor, defaultUnit, amountLabel } from './foods';
+import { Scanner } from './FoodScreen';
+import { FoodEntry, UserRecipe, RecipeItem } from './types';
 import { RECIPE_LIBRARY, LIB_RATING, LibRecipe } from './mealplan';
+
+const hitToBase = (h: FoodHit): FoodBase => ({ name: h.name, per: h.per, cal: h.cal, p: h.p, c: h.c, f: h.f, gramsPerServing: h.gramsPerServing, barcode: h.barcode });
+const itemToBase = (i: RecipeItem): FoodBase => ({ name: i.name, per: i.per, cal: i.cal, p: i.p, c: i.c, f: i.f, gramsPerServing: i.gramsPerServing, barcode: null });
+type Row = { id: string; base: FoodBase; amount: number; unit: string };
 
 // Log a recipe's macros into today's food tracker (meal slot picked by time of day).
 function addToToday(st: ReturnType<typeof useStore>, name: string, m: { cal: number; p: number; c: number; f: number; fiber?: number }) {
@@ -122,50 +128,121 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
 }
 
 function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean; initial: UserRecipe | null; onClose: () => void; onSave: (r: UserRecipe) => void }) {
+  const st = useStore();
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('');
-  const [ing, setIng] = useState('');
   const [steps, setSteps] = useState('');
-  const [cal, setCal] = useState(''); const [p, setP] = useState(''); const [c, setC] = useState(''); const [f, setF] = useState('');
+  const [servings, setServings] = useState(1);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [q, setQ] = useState('');
+  const [online, setOnline] = useState<FoodHit[]>([]);
+  const [scan, setScan] = useState(false);
+  const [err, setErr] = useState('');
 
-  // Reset fields whenever the sheet opens for a new/edited recipe.
   React.useEffect(() => {
     if (!visible) return;
-    setName(initial?.name ?? ''); setEmoji(initial?.emoji ?? '');
-    setIng((initial?.ingredients ?? []).join('\n')); setSteps((initial?.steps ?? []).join('\n'));
-    setCal(initial?.kcal?.toString() ?? ''); setP(initial?.p?.toString() ?? ''); setC(initial?.c?.toString() ?? ''); setF(initial?.f?.toString() ?? '');
+    setName(initial?.name ?? ''); setEmoji(initial?.emoji ?? ''); setSteps((initial?.steps ?? []).join('\n'));
+    setServings(initial?.servings ?? 1);
+    setRows((initial?.items ?? []).map((i) => ({ id: rid(), base: itemToBase(i), amount: i.amount, unit: i.unit })));
+    setQ(''); setOnline([]); setErr('');
   }, [visible, initial]);
 
-  const num = (x: string) => { const n = parseFloat(x); return isNaN(n) ? undefined : Math.round(n); };
-  const lines = (x: string) => x.split('\n').map((l) => l.trim()).filter(Boolean);
+  // debounce online food search
+  React.useEffect(() => {
+    if (q.trim().length < 2) { setOnline([]); return; }
+    const t = setTimeout(async () => { try { setOnline(await searchFoods(q.trim(), st.profile?.usdaKey)); } catch { /* offline */ } }, 450);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const addBase = (b: FoodBase) => { setRows((r) => [...r, { id: rid(), base: b, amount: b.per === '100g' ? 100 : 1, unit: defaultUnit(b) }]); setQ(''); setOnline([]); setErr(''); };
+  const onCode = async (code: string) => {
+    setScan(false);
+    const known = Object.values(st.savedFoods).find((f: any) => f.barcode === code);
+    if (known) { addBase({ name: known.name, per: known.per, cal: known.cal, p: known.p, c: known.c, f: known.f, gramsPerServing: known.gramsPerServing, barcode: known.barcode }); return; }
+    try { const h = await lookupBarcode(code); if (h) addBase(hitToBase(h)); else setErr('Barcode not found — search by name instead.'); } catch { setErr('Lookup failed — search by name instead.'); }
+  };
+
+  const results = useMemo(() => {
+    if (q.trim().length < 1) return [] as FoodBase[];
+    const saved = Object.values(st.savedFoods).filter((f: any) => f.name.toLowerCase().includes(q.toLowerCase())).map((f: any) => ({ name: f.name, per: f.per, cal: f.cal, p: f.p, c: f.c, f: f.f, gramsPerServing: f.gramsPerServing, barcode: f.barcode } as FoodBase));
+    return [...saved, ...searchGeneric(q), ...online.map(hitToBase)].slice(0, 12);
+  }, [q, online, st.savedFoods]);
+
+  const total = rows.reduce((a, r) => { const t = scale(r.base, r.amount || 0, r.unit); a.cal += t.calories; a.p += t.protein; a.c += t.carbs; a.f += t.fat; return a; }, { cal: 0, p: 0, c: 0, f: 0 });
+  const per = (n: number) => Math.round(n / Math.max(1, servings));
 
   const submit = () => {
-    if (!name.trim()) return;
+    if (!name.trim()) { setErr('Give your recipe a name.'); return; }
+    const items: RecipeItem[] = rows.map((r) => ({ name: r.base.name, per: r.base.per, cal: r.base.cal, p: r.base.p, c: r.base.c, f: r.base.f, gramsPerServing: r.base.gramsPerServing ?? null, amount: r.amount, unit: r.unit }));
+    const ingredients = rows.map((r) => `${amountLabel(r.amount, r.unit)} ${r.base.name}`);
     onSave({
       id: initial?.id ?? rid(), name: name.trim(), emoji: emoji.trim() || undefined,
-      ingredients: lines(ing), steps: lines(steps),
-      kcal: num(cal), p: num(p), c: num(c), f: num(f),
+      ingredients, steps: steps.split('\n').map((l) => l.trim()).filter(Boolean),
+      kcal: rows.length ? per(total.cal) : undefined, p: rows.length ? per(total.p) : undefined, c: rows.length ? per(total.c) : undefined, f: rows.length ? per(total.f) : undefined,
+      servings, items,
     });
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={initial ? 'Edit recipe' : 'New recipe'}>
+    <Sheet visible={visible} onClose={onClose} title={initial ? 'Edit recipe' : 'New recipe'} lead="Search or scan each ingredient — macros fill in automatically and split across your servings.">
       <Label>Name</Label>
       <Field value={name} onChangeText={setName} placeholder="e.g. Chicken burrito bowl" />
       <Label>Emoji (optional)</Label>
       <Field value={emoji} onChangeText={setEmoji} placeholder="🌯" maxLength={4} />
-      <Label hint="one per line">Ingredients</Label>
-      <Field value={ing} onChangeText={setIng} placeholder={'170 g chicken breast\n120 g rice\n60 g salsa'} multiline />
-      <Label hint="one per line">Steps</Label>
-      <Field value={steps} onChangeText={setSteps} placeholder={'Cook the chicken\nWarm the rice\nAssemble and top with salsa'} multiline />
-      <Label hint="optional — lets you log it to your day">Macros per serving</Label>
+
+      <Label hint="search or scan a barcode">Ingredients</Label>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flex: 1 }}><Field value={cal} onChangeText={setCal} placeholder="cal" keyboardType="decimal-pad" /></View>
-        <View style={{ flex: 1 }}><Field value={p} onChangeText={setP} placeholder="P (g)" keyboardType="decimal-pad" /></View>
-        <View style={{ flex: 1 }}><Field value={c} onChangeText={setC} placeholder="C (g)" keyboardType="decimal-pad" /></View>
-        <View style={{ flex: 1 }}><Field value={f} onChangeText={setF} placeholder="F (g)" keyboardType="decimal-pad" /></View>
+        <View style={{ flex: 1 }}><Field value={q} onChangeText={setQ} placeholder="Search: ground beef, Ragu, pasta…" /></View>
+        <Pressable onPress={() => setScan(true)} style={{ width: 48, backgroundColor: C.nav, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.line }}>
+          <Text style={{ fontSize: 20 }}>📷</Text>
+        </Pressable>
       </View>
+      {err ? <Text style={[s.mut, { color: C.bad, marginTop: 4 }]}>{err}</Text> : null}
+      {results.map((b, i) => (
+        <Pressable key={b.name + i} onPress={() => addBase(b)} style={{ paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.line }}>
+          <Text style={s.body}>{b.name}</Text>
+          <Text style={s.mut}>{b.cal} cal · P{b.p} C{b.c} F{b.f} / {b.per === '100g' ? '100 g' : 'serving'}</Text>
+        </Pressable>
+      ))}
+
+      {/* added ingredients with amount + live macros */}
+      {rows.map((r) => {
+        const t = scale(r.base, r.amount || 0, r.unit);
+        return (
+          <View key={r.id} style={{ backgroundColor: C.nav, padding: 10, marginTop: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={[s.body, { flex: 1, fontWeight: '700' }]}>{r.base.name}</Text>
+              <Pressable onPress={() => setRows((rs) => rs.filter((x) => x.id !== r.id))} hitSlop={8}><Text style={{ color: C.bad, fontFamily: F.bodyB }}>Remove</Text></Pressable>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+              <Stepper value={r.amount} onChange={(n) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, amount: n } : x)))} step={r.unit === 'g' || r.unit === 'ml' ? 10 : 1} />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, flex: 1 }}>
+                {unitsFor(r.base).map((u) => <Chip key={u} label={u} on={r.unit === u} onPress={() => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, unit: u } : x)))} />)}
+              </View>
+            </View>
+            <Text style={[s.mut, { marginTop: 4 }]}>{t.calories} cal · P{t.protein} · C{t.carbs} · F{t.fat}</Text>
+          </View>
+        );
+      })}
+
+      {/* servings + auto totals */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14 }}>
+        <Text style={[s.body, { flex: 1, fontWeight: '700' }]}>Servings this makes</Text>
+        <Stepper value={servings} onChange={setServings} min={1} />
+      </View>
+      {rows.length ? (
+        <Card style={{ borderLeftColor: C.ok, marginTop: 10 }}>
+          <Text style={s.sec}>PER SERVING (AUTO)</Text>
+          <Text style={[s.body, { fontSize: 16 }]}>{per(total.cal)} cal · <Text style={{ color: C.ok, fontWeight: '700' }}>P{per(total.p)}</Text> · <Text style={{ color: C.warn, fontWeight: '700' }}>C{per(total.c)}</Text> · <Text style={{ color: '#8ec5ff', fontWeight: '700' }}>F{per(total.f)}</Text></Text>
+          <Text style={s.mut}>Whole recipe: {Math.round(total.cal)} cal · P{Math.round(total.p)} · C{Math.round(total.c)} · F{Math.round(total.f)}</Text>
+        </Card>
+      ) : <Text style={[s.mut, { marginTop: 8 }]}>Add ingredients above and the macros calculate themselves.</Text>}
+
+      <Label hint="one per line">Steps</Label>
+      <Field value={steps} onChangeText={setSteps} placeholder={'Cook the beef\nBoil the pasta\nStir in the sauce'} multiline />
+
       <Btn title={initial ? 'Save changes' : 'Create recipe'} kind="pink" onPress={submit} style={{ marginTop: 14 }} />
+      <Scanner visible={scan} onClose={() => setScan(false)} onCode={onCode} />
     </Sheet>
   );
 }

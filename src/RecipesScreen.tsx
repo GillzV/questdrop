@@ -143,7 +143,7 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
   const [err, setErr] = useState('');
 
   React.useEffect(() => {
-    if (!visible) return;
+    if (!visible) { setScan(false); return; }
     setName(initial?.name ?? ''); setEmoji(initial?.emoji ?? ''); setSteps((initial?.steps ?? []).join('\n'));
     setServings(initial?.servings ?? 1);
     setRows((initial?.items ?? []).map((i) => ({ id: rid(), base: itemToBase(i), amount: i.amount, unit: i.unit })));
@@ -208,6 +208,7 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
   };
 
   return (
+    <>
     <Sheet visible={visible} onClose={onClose} title={initial ? 'Edit recipe' : 'New recipe'} lead="Search or scan each ingredient — macros fill in automatically and split across your servings.">
       <Label>Name</Label>
       <Field value={name} onChangeText={setName} placeholder="e.g. Chicken burrito bowl" />
@@ -269,7 +270,9 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
       <Field value={steps} onChangeText={setSteps} placeholder={'Cook the beef\nBoil the pasta\nStir in the sauce'} multiline />
 
       <Btn title={initial ? 'Save changes' : 'Create recipe'} kind="pink" onPress={submit} style={{ marginTop: 14 }} />
-      <Scanner visible={scan} onClose={() => setScan(false)} onCode={onCode} />
     </Sheet>
+    {/* Scanner rendered as a sibling (not nested in the Sheet modal) so the camera surface isn't hidden behind it on Android. */}
+    <Scanner visible={scan} onClose={() => setScan(false)} onCode={onCode} />
+    </>
   );
 }

@@ -15,6 +15,7 @@ import { GroupDialog, NewQuestDialog, PLACE_KINDS, PlaceDialog, ProfileDialog, P
 import { ListsScreen } from './ListsScreen';
 import { GymScreen } from './GymScreen';
 import { FoodScreen } from './FoodScreen';
+import { RecipesScreen } from './RecipesScreen';
 import { WeightScreen } from './WeightScreen';
 import { DrivesScreen } from './DrivesScreen';
 import { HistoryScreen } from './HistoryScreen';
@@ -317,6 +318,7 @@ export function MapScreen() {
       {hub === 'lists' ? <ListsScreen onBack={() => setHub(null)} /> : null}
       {hub === 'gym' ? <GymScreen onBack={() => setHub(null)} /> : null}
       {hub === 'food' ? <FoodScreen onBack={() => setHub(null)} /> : null}
+      {hub === 'recipes' ? <RecipesScreen onBack={() => setHub(null)} /> : null}
       {hub === 'weight' ? <WeightScreen onBack={() => setHub(null)} /> : null}
       {hub === 'drives' ? <DrivesScreen onBack={() => setHub(null)} /> : null}
       {hub === 'history' ? <HistoryScreen key={historyWho || 'me'} initialWho={historyWho} onBack={() => { setHub(null); setHistoryWho(null); }} /> : null}

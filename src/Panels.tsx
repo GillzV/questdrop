@@ -11,7 +11,7 @@ import type { Place, Quest, Reward } from './types';
 
 export type Tab = 'all' | 'mine' | 'places' | 'rewards' | 'more';
 export const TABS: [Tab, string, string][] = [['all', 'list', 'All'], ['mine', 'user', 'Mine'], ['places', 'house', 'Places'], ['rewards', 'star', 'Rewards'], ['more', 'plus', 'More']];
-export type HubScreen = 'lists' | 'gym' | 'food' | 'weight' | 'drives' | 'history' | 'boards' | 'alerts';
+export type HubScreen = 'lists' | 'gym' | 'food' | 'weight' | 'drives' | 'history' | 'boards' | 'alerts' | 'recipes';
 
 const byNew = <T extends { created: number }>(a: T[]) => a.sort((x, y) => y.created - x.created);
 
@@ -229,6 +229,7 @@ const HUB: [HubScreen, string, string, string][] = [
   ['lists', 'list', 'Checklists', 'Grocery lists, packing, anything'],
   ['gym', 'dumbbell', 'Gym tracker', 'Log sets, PRs and leaderboards'],
   ['food', 'fork', 'Food tracker', 'Calories, macros, barcode scan'],
+  ['recipes', 'cup', 'Recipes', 'High-protein library + your own'],
   ['weight', 'heart', 'Weight tracker', 'Progress, BMI, BMR estimates'],
   ['drives', 'car', 'Drives & speed', 'Trips, speed timeline, top speeds'],
   ['history', 'pin', 'Location history', 'Where everyone has been'],

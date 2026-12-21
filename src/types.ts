@@ -109,6 +109,16 @@ export type Profile = {
   mealPicks?: string[]; // meal-planner: foods you like (CATALOG ids) to build diets from
   mealCount?: number; // meal-planner: meals per day (1–6)
   dietGoal?: string; // nutrition goal: cut2 | cut | recomp | maintain | leanbulk | bulk
+  myRecipes?: UserRecipe[]; // user-created recipes (ingredients + steps + macros)
+};
+
+export type UserRecipe = {
+  id: string;
+  name: string;
+  emoji?: string;
+  ingredients: string[];
+  steps: string[];
+  kcal?: number; p?: number; c?: number; f?: number;
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

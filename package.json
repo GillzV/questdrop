@@ -35,7 +35,8 @@
     "react-native-health-connect": "5.2.0",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",
-    "expo-speech-recognition": "~58.2.0"
+    "expo-speech-recognition": "~58.2.0",
+    "expo-updates": "~58.0.24"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",

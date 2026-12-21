@@ -103,6 +103,10 @@
       "eas": {
         "projectId": "f1e2c602-69f7-448f-a4ab-8d65b42b6e87"
       }
-    }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f1e2c602-69f7-448f-a4ab-8d65b42b6e87"
+    },
+    "runtimeVersion": "1.0.0"
   }
 }

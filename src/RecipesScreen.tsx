@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, Linking, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, Text, View } from 'react-native';
 import { usePendingShare } from './shareState';
+import { addPendingBuild, removePendingBuild, usePendingBuilds } from './buildState';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { useStore, today } from './store';
@@ -185,6 +186,7 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
   const [folder, setFolder] = useState('All');
   const folders = ['All', ...Array.from(new Set(recipes.map((r) => r.folder).filter(Boolean) as string[]))];
   const shown = recipes.filter((r) => folder === 'All' || r.folder === folder);
+  const pendingBuilds = usePendingBuilds();
   // keep the open detail in sync with edits
   const live = detail ? recipes.find((r) => r.id === detail.id) ?? null : null;
 
@@ -199,7 +201,17 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
         </View>
       ) : null}
 
-      {!recipes.length ? (
+      {pendingBuilds.map((b) => (
+        <View key={b.id} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <ActivityIndicator color={C.pink} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 20 }}>{b.label}</Text>
+            <Text style={s.mut}>Keep the app open — this takes a few seconds</Text>
+          </View>
+        </View>
+      ))}
+
+      {!recipes.length && !pendingBuilds.length ? (
         <Card><Text style={s.body}>No recipes yet. Tap “Add a recipe” to import one from a link, the web, a photo, or write your own.</Text></Card>
       ) : shown.map((r) => (
         <Pressable key={r.id} onPress={() => setDetail(r)} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink }}>
@@ -358,12 +370,15 @@ function ImportSheet({ visible, initialUrl, autoPhoto, onClose, onSaved }: { vis
   // browse the app, then save it to My Recipes and toast when it's ready.
   const buildInBackground = (input: string, isImage: boolean, img?: string, srcUrl?: string) => {
     const model = st.profile?.geminiModel ?? 'balanced';
+    const buildId = rid();
     onClose();
+    addPendingBuild({ id: buildId, label: isImage ? 'Reading photo…' : 'Building recipe…' });
     st.showToast('Building recipe… I’ll save it when it’s ready');
     (async () => {
       const res = isImage
         ? await extractRecipeFromImage(input, key!, model)
         : await extractRecipe(input, key!, model);
+      removePendingBuild(buildId);
       if ('error' in res) { st.showToast(res.error); return; }
       const r = res.recipe;
       onSaved({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings, image: img, source: srcUrl });

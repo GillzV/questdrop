@@ -43,18 +43,71 @@ function addToToday(st: ReturnType<typeof useStore>, name: string, m: { cal: num
 
 export function RecipesScreen({ onBack }: { onBack: () => void }) {
   const st = useStore();
-  const [tab, setTab] = useState<'library' | 'mine'>('library');
+  const [tab, setTab] = useState<'library' | 'mine' | 'shared'>('library');
   const mine = st.profile?.myRecipes ?? [];
   const [pendingShare] = usePendingShare();
   useEffect(() => { if (pendingShare) setTab('mine'); }, [pendingShare]);
 
+  const sharedCount = Object.keys(st.groupRecipes).length;
   return (
     <Screen title="Recipes" onBack={onBack}>
       <View style={{ marginBottom: 10 }}>
-        <Segmented value={tab} options={[['library', 'Library'], ['mine', `My recipes${mine.length ? ` (${mine.length})` : ''}`]]} onChange={setTab} />
+        <Segmented value={tab} options={[['library', 'Library'], ['mine', `Mine${mine.length ? ` (${mine.length})` : ''}`], ['shared', `Shared${sharedCount ? ` (${sharedCount})` : ''}`]]} onChange={setTab} />
       </View>
-      {tab === 'library' ? <Library st={st} /> : <MyRecipes st={st} recipes={mine} />}
+      {tab === 'library' ? <Library st={st} /> : tab === 'mine' ? <MyRecipes st={st} recipes={mine} /> : <SharedRecipes st={st} />}
     </Screen>
+  );
+}
+
+/* ---------------- recipes shared with the group ---------------- */
+function SharedRecipes({ st }: { st: ReturnType<typeof useStore> }) {
+  const recipes = Object.values(st.groupRecipes) as (UserRecipe & { by?: string })[];
+  const [detail, setDetail] = useState<(UserRecipe & { by?: string }) | null>(null);
+  const [folder, setFolder] = useState('All');
+  const folders = ['All', ...Array.from(new Set(recipes.map((r) => r.folder).filter(Boolean) as string[]))];
+  const shown = recipes.filter((r) => folder === 'All' || r.folder === folder);
+  const nameOf = (uid?: string) => (uid && (st.members as any)[uid]?.name) || 'someone';
+  const live = detail ? (st.groupRecipes as any)[detail.id] ?? null : null;
+
+  const saveToMine = (r: UserRecipe) => {
+    const mine = st.profile?.myRecipes ?? [];
+    const copy = { ...r, id: rid(), by: undefined } as UserRecipe;
+    st.saveProfile({ myRecipes: [...mine, copy] });
+    st.showToast(`Saved “${r.name}” to your recipes`);
+  };
+
+  if (!recipes.length) return <Card><Text style={s.body}>No shared recipes yet. In “Mine”, open a recipe and tap 👥 Share to group — everyone in your group will see it here.</Text></Card>;
+  return (
+    <>
+      {folders.length > 1 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+          {folders.map((f) => <Chip key={f} label={f === 'All' ? 'All' : '📁 ' + f} on={folder === f} onPress={() => setFolder(f)} />)}
+        </View>
+      ) : null}
+      {shown.map((r) => (
+        <Pressable key={r.id} onPress={() => setDetail(r)} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: '#8ec5ff' }}>
+          {r.image ? <Image source={{ uri: r.image }} style={{ width: '100%', height: 150 }} resizeMode="cover" /> : null}
+          <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{r.emoji ? r.emoji + ' ' : ''}{r.name}</Text>
+              <Text style={s.mut}>by {nameOf(r.by)}{r.folder ? ` · 📁 ${r.folder}` : ''}{r.kcal != null ? ` · ${r.kcal} cal` : ''}</Text>
+            </View>
+            <Text style={{ color: C.mut, fontSize: 22 }}>›</Text>
+          </View>
+        </Pressable>
+      ))}
+      {live ? (
+        <RecipeDetail
+          recipe={live}
+          sharedBy={nameOf(live.by)}
+          onClose={() => setDetail(null)}
+          onToday={() => addToToday(st, live.name, { cal: live.kcal!, p: live.p ?? 0, c: live.c ?? 0, f: live.f ?? 0 })}
+          onGrocery={() => addToGrocery(st, live)}
+          onSaveToMine={() => { saveToMine(live); }}
+          onUnshare={live.by === st.uid ? () => { st.unshareRecipe(live.id); setDetail(null); } : undefined}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -166,11 +219,13 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
       {live ? (
         <RecipeDetail
           recipe={live}
+          shared={!!(st.groupRecipes as any)[live.id]}
           onClose={() => setDetail(null)}
           onEdit={() => { setEditing(live); setEditOpen(true); setDetail(null); }}
           onDelete={() => { remove(live.id); setDetail(null); }}
           onToday={() => addToToday(st, live.name, { cal: live.kcal!, p: live.p ?? 0, c: live.c ?? 0, f: live.f ?? 0 })}
           onGrocery={() => addToGrocery(st, live)}
+          onShare={() => { if ((st.groupRecipes as any)[live.id]) { st.showToast('Already shared'); } else { st.shareRecipe(live); st.showToast('Shared with your group'); } }}
         />
       ) : null}
 
@@ -181,8 +236,9 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
 }
 
 // Full recipe view with servings scaling + unit conversion.
-function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery }: {
-  recipe: UserRecipe; onClose: () => void; onEdit: () => void; onDelete: () => void; onToday: () => void; onGrocery: () => void;
+function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery, onShare, shared, onUnshare, onSaveToMine, sharedBy }: {
+  recipe: UserRecipe; onClose: () => void; onEdit?: () => void; onDelete?: () => void; onToday: () => void; onGrocery: () => void;
+  onShare?: () => void; shared?: boolean; onUnshare?: () => void; onSaveToMine?: () => void; sharedBy?: string;
 }) {
   const base = Math.max(1, recipe.servings ?? 1);
   const [serv, setServ] = useState(base);
@@ -193,6 +249,7 @@ function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery }:
   return (
     <Sheet visible onClose={onClose} title={recipe.name}>
       {recipe.image ? <Image source={{ uri: recipe.image }} style={{ width: '100%', height: 190, marginBottom: 10 }} resizeMode="cover" /> : null}
+      {sharedBy ? <Text style={[s.mut, { marginBottom: 4 }]}>Shared by {sharedBy}{recipe.folder ? ` · 📁 ${recipe.folder}` : ''}</Text> : null}
       {recipe.kcal != null ? <Text style={[s.mut, { marginBottom: 8 }]}>Per serving: {recipe.kcal} cal · P{recipe.p ?? 0} · C{recipe.c ?? 0} · F{recipe.f ?? 0}</Text> : null}
 
       {/* scale + convert */}
@@ -219,8 +276,11 @@ function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery }:
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
         {recipe.kcal != null ? <Btn title="＋ Today" kind="pink" small onPress={onToday} /> : null}
         <Btn title="🛒 Grocery list" small onPress={onGrocery} />
-        <Btn title="Edit" small onPress={onEdit} />
-        <Btn title="Delete" kind="line" small onPress={onDelete} />
+        {onSaveToMine ? <Btn title="♥ Save to mine" kind="pink" small onPress={onSaveToMine} /> : null}
+        {onShare ? <Btn title={shared ? '👥 Shared ✓' : '👥 Share to group'} small onPress={onShare} /> : null}
+        {onUnshare ? <Btn title="Unshare" kind="line" small onPress={onUnshare} /> : null}
+        {onEdit ? <Btn title="Edit" small onPress={onEdit} /> : null}
+        {onDelete ? <Btn title="Delete" kind="line" small onPress={onDelete} /> : null}
       </View>
       <Text style={[s.mut, { marginTop: 8 }]}>Scaling multiplies amounts; macros shown are per single serving. Conversions are approximate.</Text>
     </Sheet>

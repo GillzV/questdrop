@@ -4,7 +4,7 @@ import { usePendingShare } from './shareState';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { useStore, today } from './store';
-import { rid, searchFoods, lookupBarcode, fetchLinkText, FoodHit } from './api';
+import { rid, searchFoods, lookupBarcode, fetchLinkText, fetchWebRecipe, FoodHit } from './api';
 import { extractRecipe, extractRecipeFromImage } from './gemini';
 import { pickPhoto } from './photo';
 import { Checklist } from './types';
@@ -114,17 +114,23 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
   };
   const remove = (id: string) => st.saveProfile({ myRecipes: recipes.filter((x) => x.id !== id) });
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importUrl, setImportUrl] = useState<string | undefined>(undefined);
+  const [autoPhoto, setAutoPhoto] = useState(false);
   const [pendingShare, setPendingShare] = usePendingShare();
-  useEffect(() => { if (pendingShare) { setImportUrl(pendingShare); setImportOpen(true); setPendingShare(null); } }, [pendingShare]);
+  useEffect(() => { if (pendingShare) { setImportUrl(pendingShare); setAutoPhoto(false); setImportOpen(true); setPendingShare(null); } }, [pendingShare]);
+
+  const pick = (mode: 'scratch' | 'link' | 'web' | 'photo' | 'text') => {
+    setMenuOpen(false);
+    if (mode === 'scratch') { setEditing(null); setEditOpen(true); return; }
+    setImportUrl(undefined); setAutoPhoto(mode === 'photo'); setImportOpen(true);
+  };
 
   return (
     <>
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-        <Btn title="＋  New recipe" kind="pink" onPress={() => { setEditing(null); setEditOpen(true); }} style={{ flex: 1 }} />
-        <Btn title="🔗  Import link" onPress={() => { setImportUrl(undefined); setImportOpen(true); }} style={{ flex: 1 }} />
-      </View>
+      <Btn title="＋  Add a recipe" kind="pink" onPress={() => setMenuOpen(true)} style={{ marginBottom: 10 }} />
+      <AddRecipeMenu visible={menuOpen} onClose={() => setMenuOpen(false)} onPick={pick} />
       {!recipes.length ? (
         <Card><Text style={s.body}>No recipes yet. Tap “New recipe” to add your own with ingredients, steps and macros — then log it to your day in one tap.</Text></Card>
       ) : recipes.map((r) => (
@@ -158,13 +164,37 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
         </View>
       ))}
       <RecipeEditor visible={editOpen} initial={editing} onClose={() => setEditOpen(false)} onSave={(r) => { save(r); setEditOpen(false); st.showToast('Recipe saved'); }} />
-      <ImportSheet visible={importOpen} initialUrl={importUrl} onClose={() => setImportOpen(false)} onSaved={(r) => { save(r); setImportOpen(false); st.showToast(`Saved “${r.name}”`); }} />
+      <ImportSheet visible={importOpen} initialUrl={importUrl} autoPhoto={autoPhoto} onClose={() => setImportOpen(false)} onSaved={(r) => { save(r); setImportOpen(false); st.showToast(`Saved “${r.name}”`); }} />
     </>
   );
 }
 
+// "Add a recipe" chooser — all the ways to add one, like a recipe app's add menu.
+function AddRecipeMenu({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (m: 'scratch' | 'link' | 'web' | 'photo' | 'text') => void }) {
+  const tiles: { m: 'scratch' | 'link' | 'web' | 'photo' | 'text'; emoji: string; label: string; sub: string }[] = [
+    { m: 'link', emoji: '🔗', label: 'From a link', sub: 'TikTok, Reel, YouTube' },
+    { m: 'web', emoji: '🌐', label: 'From the web', sub: 'any recipe website' },
+    { m: 'photo', emoji: '🖼', label: 'From a photo', sub: 'screenshot or recipe card' },
+    { m: 'text', emoji: '📝', label: 'From text', sub: 'paste a caption' },
+    { m: 'scratch', emoji: '✏️', label: 'Write your own', sub: 'ingredients + steps' },
+  ];
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Add a recipe" lead="Save a recipe any way you like — most build it for you automatically.">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {tiles.map((t) => (
+          <Pressable key={t.m} onPress={() => onPick(t.m)} style={{ width: '47%', backgroundColor: C.nav, padding: 16, borderWidth: 1, borderColor: C.line, alignItems: 'center' }}>
+            <Text style={{ fontSize: 34 }}>{t.emoji}</Text>
+            <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 16, marginTop: 6, textAlign: 'center' }}>{t.label}</Text>
+            <Text style={[s.mut, { textAlign: 'center', marginTop: 2 }]}>{t.sub}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
+  );
+}
+
 // Import a recipe from a video link (TikTok/IG/YouTube) — pulls the caption, AI structures it.
-function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boolean; initialUrl?: string; onClose: () => void; onSaved: (r: UserRecipe) => void }) {
+function ImportSheet({ visible, initialUrl, autoPhoto, onClose, onSaved }: { visible: boolean; initialUrl?: string; autoPhoto?: boolean; onClose: () => void; onSaved: (r: UserRecipe) => void }) {
   const st = useStore();
   const [url, setUrl] = useState('');
   const [caption, setCaption] = useState('');
@@ -180,6 +210,17 @@ function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boole
     const link = (u ?? url).trim();
     if (!link) return;
     setBusy('fetch'); setErr('');
+    const isSocial = /tiktok|instagram|facebook|youtube|youtu\.be|fb\.watch/i.test(link);
+    // Recipe website → read its structured data directly (no AI key needed).
+    if (!isSocial) {
+      const web = await fetchWebRecipe(link);
+      if (web && web.ingredients.length) {
+        setBusy(''); setEstimated(web.cal == null);
+        setPreview({ id: rid(), name: web.name, ingredients: web.ingredients, steps: web.steps, kcal: web.cal, p: web.p, c: web.c, f: web.f, servings: web.servings ?? 1, image: web.image, source: link });
+        return;
+      }
+    }
+    // Social post → pull the caption for the AI to structure.
     const r = await fetchLinkText(link);
     setBusy('');
     if (r) { setCaption((prev) => (prev ? prev + '\n' : '') + r.text); if (r.thumbnail) setThumb(r.thumbnail); }
@@ -192,6 +233,7 @@ function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boole
     setCaption(''); setErr(''); setPreview(null); setBusy(''); setThumb(undefined);
     setUrl(initialUrl ?? '');
     if (initialUrl) fetchCaption(initialUrl);
+    else if (autoPhoto) fromPhoto(false);
   }, [visible, initialUrl]);
 
   const parse = async () => {

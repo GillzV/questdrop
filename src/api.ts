@@ -289,6 +289,54 @@ export async function fetchLinkText(url: string): Promise<{ text: string; source
   return null;
 }
 
+// Import a recipe from a regular recipe website by reading its structured data (JSON-LD
+// schema.org/Recipe) — reliable and needs no AI key. Returns null if the page has none.
+export type WebRecipe = { name: string; ingredients: string[]; steps: string[]; image?: string; servings?: number; cal?: number; p?: number; c?: number; f?: number };
+export async function fetchWebRecipe(url: string): Promise<WebRecipe | null> {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 15000);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'text/html' }, signal: ctrl.signal }).finally(() => clearTimeout(t));
+    if (!r.ok) return null;
+    const html = await r.text();
+    const blocks = [...html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+    const pickImage = (img: any): string | undefined => {
+      if (!img) return undefined;
+      if (typeof img === 'string') return img;
+      if (Array.isArray(img)) return pickImage(img[0]);
+      return img.url || undefined;
+    };
+    const toSteps = (ri: any): string[] => {
+      if (!ri) return [];
+      if (typeof ri === 'string') return ri.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (Array.isArray(ri)) return ri.flatMap((x: any) => (typeof x === 'string' ? [x] : x['@type'] === 'HowToSection' && x.itemListElement ? toSteps(x.itemListElement) : [x.text || x.name || ''])).map((s: any) => String(s).trim()).filter(Boolean);
+      return [];
+    };
+    const num = (s: any): number | undefined => { if (s == null) return undefined; const m = String(s).match(/[\d.]+/); return m ? Math.round(parseFloat(m[0])) : undefined; };
+    const yieldNum = (y: any): number | undefined => { if (!y) return undefined; if (Array.isArray(y)) y = y[0]; const m = String(y).match(/\d+/); return m ? parseInt(m[0], 10) : undefined; };
+    const findRecipe = (data: any): any => {
+      const arr = Array.isArray(data) ? data : data['@graph'] ? data['@graph'] : [data];
+      for (const node of arr) { const t2 = node?.['@type']; if (t2 === 'Recipe' || (Array.isArray(t2) && t2.includes('Recipe'))) return node; }
+      return null;
+    };
+    for (const b of blocks) {
+      let data: any; try { data = JSON.parse(b.trim()); } catch { continue; }
+      const rec = findRecipe(data);
+      if (!rec) continue;
+      const n = rec.nutrition || {};
+      return {
+        name: String(rec.name || 'Imported recipe').slice(0, 80),
+        ingredients: (rec.recipeIngredient || rec.ingredients || []).map((s: any) => String(s).trim()).filter(Boolean),
+        steps: toSteps(rec.recipeInstructions),
+        image: pickImage(rec.image),
+        servings: yieldNum(rec.recipeYield),
+        cal: num(n.calories), p: num(n.proteinContent), c: num(n.carbohydrateContent), f: num(n.fatContent),
+      };
+    }
+    return null;
+  } catch { return null; }
+}
+
 export async function lookupBarcode(code: string): Promise<FoodHit | null> {
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_quantity`, { headers: { 'User-Agent': 'QuestDrop/1.3 (Android app)' } });
   const j = await r.json();

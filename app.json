@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quest Drop",
     "slug": "questdrop",
-    "version": "1.44.0",
+    "version": "1.45.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -96,6 +96,14 @@
           "microphonePermission": "Quest Drop uses the microphone so you can speak your food list to log it.",
           "speechRecognitionPermission": "Quest Drop uses speech recognition to turn what you say into food entries."
         }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": [
+            "text/*"
+          ]
+        }
       ]
     ],
     "owner": "gillz",
@@ -107,6 +115,7 @@
     "updates": {
       "url": "https://u.expo.dev/f1e2c602-69f7-448f-a4ab-8d65b42b6e87"
     },
-    "runtimeVersion": "1.0.0"
+    "runtimeVersion": "2.0.0",
+    "scheme": "questdrop"
   }
 }

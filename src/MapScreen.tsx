@@ -16,6 +16,7 @@ import { ListsScreen } from './ListsScreen';
 import { GymScreen } from './GymScreen';
 import { FoodScreen } from './FoodScreen';
 import { RecipesScreen } from './RecipesScreen';
+import { usePendingShare } from './shareState';
 import { WeightScreen } from './WeightScreen';
 import { DrivesScreen } from './DrivesScreen';
 import { HistoryScreen } from './HistoryScreen';
@@ -78,6 +79,8 @@ export function MapScreen() {
   const [draft, setDraft] = useState<LatLng[]>([]);
   const [placeOpen, setPlaceOpen] = useState<string | null>(null);
   const [hub, setHub] = useState<HubScreen | null>(null);
+  const [pendingShare] = usePendingShare();
+  useEffect(() => { if (pendingShare) setHub('recipes'); }, [pendingShare]);
   const [dlg, setDlg] = useState<null | 'profile' | 'start' | 'group' | 'newq' | 'reward' | 'place'>(null);
   const [preset, setPreset] = useState<QuestPreset>({});
   const [proofQ, setProofQ] = useState<Quest | null>(null);

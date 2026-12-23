@@ -16,11 +16,22 @@ import { Toast } from './src/ui';
 import { AlertOverlay } from './src/AlertOverlay';
 import { C, F } from './src/theme';
 import { isConfigured } from './src/firebaseConfig';
+import { useShareIntent } from 'expo-share-intent';
+import { setPendingShare } from './src/shareState';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function Root() {
   const st = useStore();
+  // Capture a link shared into Quest Drop (e.g. a TikTok recipe) → open the importer.
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ debug: false, resetOnBackground: true });
+  useEffect(() => {
+    if (!hasShareIntent) return;
+    const url = shareIntent.webUrl || shareIntent.text?.match(/https?:\/\/\S+/)?.[0] || null;
+    if (url) setPendingShare(url);
+    resetShareIntent();
+  }, [hasShareIntent]);
+
   if (!isConfigured) {
     return <Message title="Almost there" text="Paste your Firebase config into src/firebaseConfig.ts (see README step 2), then rebuild." />;
   }

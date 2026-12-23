@@ -270,7 +270,7 @@ function toBase(p: any, barcode: string | null): FoodHit | null {
 /** Looks a barcode up in the free Open Food Facts database. */
 // Pull the caption/description text from a recipe-video link (TikTok, IG, YouTube, etc.).
 // The app can't watch the video — this reads the post's text, where creators put the recipe.
-export async function fetchLinkText(url: string): Promise<{ text: string; source: string } | null> {
+export async function fetchLinkText(url: string): Promise<{ text: string; source: string; thumbnail?: string } | null> {
   const tryJson = async (u: string) => {
     try {
       const ctrl = new AbortController();
@@ -282,10 +282,10 @@ export async function fetchLinkText(url: string): Promise<{ text: string; source
   };
   if (/tiktok\.com/i.test(url)) {
     const j = await tryJson(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`);
-    if (j && (j.title || j.author_name)) return { text: [j.title, j.author_name && `by ${j.author_name}`].filter(Boolean).join('\n'), source: 'TikTok' };
+    if (j && (j.title || j.author_name)) return { text: [j.title, j.author_name && `by ${j.author_name}`].filter(Boolean).join('\n'), source: 'TikTok', thumbnail: j.thumbnail_url };
   }
   const n = await tryJson(`https://noembed.com/embed?url=${encodeURIComponent(url)}`);
-  if (n && !n.error && (n.title || n.description)) return { text: [n.title, n.description, n.author_name].filter(Boolean).join('\n'), source: n.provider_name || 'link' };
+  if (n && !n.error && (n.title || n.description)) return { text: [n.title, n.description, n.author_name].filter(Boolean).join('\n'), source: n.provider_name || 'link', thumbnail: n.thumbnail_url };
   return null;
 }
 

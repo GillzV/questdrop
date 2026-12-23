@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Image, Linking, Pressable, Text, View } from 'react-native';
+import { usePendingShare } from './shareState';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { useStore, today } from './store';
@@ -32,6 +33,8 @@ export function RecipesScreen({ onBack }: { onBack: () => void }) {
   const st = useStore();
   const [tab, setTab] = useState<'library' | 'mine'>('library');
   const mine = st.profile?.myRecipes ?? [];
+  const [pendingShare] = usePendingShare();
+  useEffect(() => { if (pendingShare) setTab('mine'); }, [pendingShare]);
 
   return (
     <Screen title="Recipes" onBack={onBack}>
@@ -101,17 +104,22 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
   const remove = (id: string) => st.saveProfile({ myRecipes: recipes.filter((x) => x.id !== id) });
 
   const [importOpen, setImportOpen] = useState(false);
+  const [importUrl, setImportUrl] = useState<string | undefined>(undefined);
+  const [pendingShare, setPendingShare] = usePendingShare();
+  useEffect(() => { if (pendingShare) { setImportUrl(pendingShare); setImportOpen(true); setPendingShare(null); } }, [pendingShare]);
 
   return (
     <>
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
         <Btn title="＋  New recipe" kind="pink" onPress={() => { setEditing(null); setEditOpen(true); }} style={{ flex: 1 }} />
-        <Btn title="🔗  Import link" onPress={() => setImportOpen(true)} style={{ flex: 1 }} />
+        <Btn title="🔗  Import link" onPress={() => { setImportUrl(undefined); setImportOpen(true); }} style={{ flex: 1 }} />
       </View>
       {!recipes.length ? (
         <Card><Text style={s.body}>No recipes yet. Tap “New recipe” to add your own with ingredients, steps and macros — then log it to your day in one tap.</Text></Card>
       ) : recipes.map((r) => (
-        <View key={r.id} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink, padding: 14 }}>
+        <View key={r.id} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink }}>
+          {r.image ? <Image source={{ uri: r.image }} style={{ width: '100%', height: 150 }} resizeMode="cover" /> : null}
+          <View style={{ padding: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22, flex: 1 }}>{r.emoji ? r.emoji + ' ' : ''}{r.name}</Text>
             <Pressable onPress={() => { setEditing(r); setEditOpen(true); }} hitSlop={8}><Text style={{ color: C.pink, fontFamily: F.bodyB }}>Edit</Text></Pressable>
@@ -129,16 +137,17 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
             {r.kcal != null ? <Btn title="＋ Add to today" kind="pink" small onPress={() => addToToday(st, r.name, { cal: r.kcal!, p: r.p ?? 0, c: r.c ?? 0, f: r.f ?? 0 })} style={{ flex: 1 }} /> : null}
             <Btn title="Delete" kind="line" small onPress={() => remove(r.id)} style={{ flex: r.kcal != null ? 0.6 : 1 }} />
           </View>
+          </View>
         </View>
       ))}
       <RecipeEditor visible={editOpen} initial={editing} onClose={() => setEditOpen(false)} onSave={(r) => { save(r); setEditOpen(false); st.showToast('Recipe saved'); }} />
-      <ImportSheet visible={importOpen} onClose={() => setImportOpen(false)} onSaved={(r) => { save(r); setImportOpen(false); st.showToast(`Saved “${r.name}”`); }} />
+      <ImportSheet visible={importOpen} initialUrl={importUrl} onClose={() => setImportOpen(false)} onSaved={(r) => { save(r); setImportOpen(false); st.showToast(`Saved “${r.name}”`); }} />
     </>
   );
 }
 
 // Import a recipe from a video link (TikTok/IG/YouTube) — pulls the caption, AI structures it.
-function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose: () => void; onSaved: (r: UserRecipe) => void }) {
+function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boolean; initialUrl?: string; onClose: () => void; onSaved: (r: UserRecipe) => void }) {
   const st = useStore();
   const [url, setUrl] = useState('');
   const [caption, setCaption] = useState('');
@@ -146,19 +155,27 @@ function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose:
   const [err, setErr] = useState('');
   const [preview, setPreview] = useState<UserRecipe | null>(null);
   const [estimated, setEstimated] = useState(false);
-
-  React.useEffect(() => { if (visible) { setUrl(''); setCaption(''); setErr(''); setPreview(null); setBusy(''); } }, [visible]);
+  const [thumb, setThumb] = useState<string | undefined>(undefined);
 
   const key = st.profile?.geminiKey || process.env.EXPO_PUBLIC_GEMINI_KEY;
 
-  const fetchCaption = async () => {
-    if (!url.trim()) return;
+  const fetchCaption = async (u?: string) => {
+    const link = (u ?? url).trim();
+    if (!link) return;
     setBusy('fetch'); setErr('');
-    const r = await fetchLinkText(url.trim());
+    const r = await fetchLinkText(link);
     setBusy('');
-    if (r) setCaption((prev) => (prev ? prev + '\n' : '') + r.text);
+    if (r) { setCaption((prev) => (prev ? prev + '\n' : '') + r.text); if (r.thumbnail) setThumb(r.thumbnail); }
     else setErr('Couldn’t read that link automatically — open the post, copy its caption, and paste it below.');
   };
+
+  // On open: reset, and if a link was shared in, prefill it and auto-fetch its caption.
+  React.useEffect(() => {
+    if (!visible) return;
+    setCaption(''); setErr(''); setPreview(null); setBusy(''); setThumb(undefined);
+    setUrl(initialUrl ?? '');
+    if (initialUrl) fetchCaption(initialUrl);
+  }, [visible, initialUrl]);
 
   const parse = async () => {
     const text = caption.trim();
@@ -170,7 +187,7 @@ function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose:
     if ('error' in res) { setErr(res.error); return; }
     const r = res.recipe;
     setEstimated(r.estimated);
-    setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings });
+    setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings, image: thumb, source: url.trim() || undefined });
   };
 
   return (
@@ -178,7 +195,7 @@ function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose:
       <Label>Video link</Label>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}><Field value={url} onChangeText={setUrl} placeholder="https://www.tiktok.com/…" autoCapitalize="none" /></View>
-        <Btn title={busy === 'fetch' ? '…' : 'Fetch'} kind="pink" small onPress={fetchCaption} disabled={!!busy || !url.trim()} />
+        <Btn title={busy === 'fetch' ? '…' : 'Fetch'} kind="pink" small onPress={() => fetchCaption()} disabled={!!busy || !url.trim()} />
       </View>
 
       <Label hint="auto-filled from the link, or paste it yourself">Recipe caption / text</Label>
@@ -187,7 +204,9 @@ function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose:
       <Btn title={busy === 'parse' ? 'Reading recipe…' : '✨  Build recipe with AI'} kind="pink" onPress={parse} disabled={!!busy || !caption.trim()} style={{ marginTop: 10 }} />
 
       {preview ? (
-        <View style={{ marginTop: 14, backgroundColor: C.nav, padding: 14, borderLeftWidth: 3, borderLeftColor: C.ok }}>
+        <View style={{ marginTop: 14, backgroundColor: C.nav, borderLeftWidth: 3, borderLeftColor: C.ok }}>
+          {preview.image ? <Image source={{ uri: preview.image }} style={{ width: '100%', height: 170 }} resizeMode="cover" /> : null}
+          <View style={{ padding: 14 }}>
           <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{preview.name}</Text>
           <Text style={[s.mut, { marginTop: 2 }]}>Makes {preview.servings} · per serving: {preview.kcal} cal · P{preview.p} · C{preview.c} · F{preview.f} {estimated ? '(AI estimate)' : '(from the post)'}</Text>
           <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>INGREDIENTS</Text>
@@ -196,6 +215,7 @@ function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose:
           {preview.steps.map((x, j) => <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {x}</Text>)}
           <Btn title="♥  Save to my recipes" kind="pink" onPress={() => onSaved(preview)} style={{ marginTop: 12 }} />
           <Text style={[s.mut, { marginTop: 6 }]}>You can edit amounts, steps or macros afterward. {estimated ? 'Macros are an AI guess — adjust if you have the real numbers.' : ''}</Text>
+          </View>
         </View>
       ) : null}
     </Sheet>

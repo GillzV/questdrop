@@ -128,6 +128,7 @@ export type UserRecipe = {
   items?: RecipeItem[]; // structured ingredients (for macro auto-calc + editing)
   image?: string; // thumbnail URL (from an imported video link)
   source?: string; // original link it was imported from
+  folder?: string; // optional folder/collection name
 };
 
 // Private weight log entry. lb is canonical; display converts per profile.unit.

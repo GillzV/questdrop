@@ -7,6 +7,7 @@ import { useStore, today } from './store';
 import { rid, searchFoods, lookupBarcode, fetchLinkText, fetchWebRecipe, FoodHit } from './api';
 import { extractRecipe, extractRecipeFromImage } from './gemini';
 import { pickPhoto } from './photo';
+import { transformIngredients, UnitSystem } from './recipescale';
 import { Checklist } from './types';
 
 // Build a grocery list (Checklist) from a recipe's ingredients and save it to the Lists hub.
@@ -127,45 +128,102 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
     setImportUrl(undefined); setAutoPhoto(mode === 'photo'); setImportOpen(true);
   };
 
+  const [detail, setDetail] = useState<UserRecipe | null>(null);
+  const [folder, setFolder] = useState('All');
+  const folders = ['All', ...Array.from(new Set(recipes.map((r) => r.folder).filter(Boolean) as string[]))];
+  const shown = recipes.filter((r) => folder === 'All' || r.folder === folder);
+  // keep the open detail in sync with edits
+  const live = detail ? recipes.find((r) => r.id === detail.id) ?? null : null;
+
   return (
     <>
       <Btn title="＋  Add a recipe" kind="pink" onPress={() => setMenuOpen(true)} style={{ marginBottom: 10 }} />
       <AddRecipeMenu visible={menuOpen} onClose={() => setMenuOpen(false)} onPick={pick} />
-      {!recipes.length ? (
-        <Card><Text style={s.body}>No recipes yet. Tap “New recipe” to add your own with ingredients, steps and macros — then log it to your day in one tap.</Text></Card>
-      ) : recipes.map((r) => (
-        <View key={r.id} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink }}>
-          {r.image ? <Image source={{ uri: r.image }} style={{ width: '100%', height: 150 }} resizeMode="cover" /> : null}
-          <View style={{ padding: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22, flex: 1 }}>{r.emoji ? r.emoji + ' ' : ''}{r.name}</Text>
-            <Pressable onPress={() => { setEditing(r); setEditOpen(true); }} hitSlop={8}><Text style={{ color: C.pink, fontFamily: F.bodyB }}>Edit</Text></Pressable>
-          </View>
-          {r.kcal != null ? <Text style={[s.mut, { marginTop: 2 }]}>{r.kcal} cal · P{r.p ?? 0} · C{r.c ?? 0} · F{r.f ?? 0}</Text> : null}
-          {r.ingredients.length ? <>
-            <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>INGREDIENTS</Text>
-            {r.ingredients.map((ing, j) => <Text key={j} style={s.body}>• {ing}</Text>)}
-          </> : null}
-          {r.steps.length ? <>
-            <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>STEPS</Text>
-            {r.steps.map((x, j) => <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {x}</Text>)}
-          </> : null}
-          {r.source ? (
-            <Pressable onPress={() => Linking.openURL(r.source!)} style={{ marginTop: 10 }}>
-              <Text style={{ color: '#8ec5ff', fontFamily: F.bodyB, fontSize: 15 }}>▶ Watch the original video</Text>
-            </Pressable>
-          ) : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-            {r.kcal != null ? <Btn title="＋ Today" kind="pink" small onPress={() => addToToday(st, r.name, { cal: r.kcal!, p: r.p ?? 0, c: r.c ?? 0, f: r.f ?? 0 })} /> : null}
-            <Btn title="🛒 Grocery list" small onPress={() => addToGrocery(st, r)} />
-            <Btn title="Delete" kind="line" small onPress={() => remove(r.id)} />
-          </View>
-          </View>
+
+      {folders.length > 1 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+          {folders.map((f) => <Chip key={f} label={f === 'All' ? 'All' : '📁 ' + f} on={folder === f} onPress={() => setFolder(f)} />)}
         </View>
+      ) : null}
+
+      {!recipes.length ? (
+        <Card><Text style={s.body}>No recipes yet. Tap “Add a recipe” to import one from a link, the web, a photo, or write your own.</Text></Card>
+      ) : shown.map((r) => (
+        <Pressable key={r.id} onPress={() => setDetail(r)} style={{ backgroundColor: C.nav, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: C.pink }}>
+          {r.image ? <Image source={{ uri: r.image }} style={{ width: '100%', height: 150 }} resizeMode="cover" /> : null}
+          <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{r.emoji ? r.emoji + ' ' : ''}{r.name}</Text>
+              <Text style={s.mut}>
+                {r.folder ? `📁 ${r.folder} · ` : ''}{r.ingredients.length} ingredients{r.kcal != null ? ` · ${r.kcal} cal · P${r.p ?? 0}` : ''}
+              </Text>
+            </View>
+            <Text style={{ color: C.mut, fontSize: 22 }}>›</Text>
+          </View>
+        </Pressable>
       ))}
-      <RecipeEditor visible={editOpen} initial={editing} onClose={() => setEditOpen(false)} onSave={(r) => { save(r); setEditOpen(false); st.showToast('Recipe saved'); }} />
+
+      {live ? (
+        <RecipeDetail
+          recipe={live}
+          onClose={() => setDetail(null)}
+          onEdit={() => { setEditing(live); setEditOpen(true); setDetail(null); }}
+          onDelete={() => { remove(live.id); setDetail(null); }}
+          onToday={() => addToToday(st, live.name, { cal: live.kcal!, p: live.p ?? 0, c: live.c ?? 0, f: live.f ?? 0 })}
+          onGrocery={() => addToGrocery(st, live)}
+        />
+      ) : null}
+
+      <RecipeEditor visible={editOpen} initial={editing} folders={folders.filter((f) => f !== 'All')} onClose={() => setEditOpen(false)} onSave={(r) => { save(r); setEditOpen(false); st.showToast('Recipe saved'); }} />
       <ImportSheet visible={importOpen} initialUrl={importUrl} autoPhoto={autoPhoto} onClose={() => setImportOpen(false)} onSaved={(r) => { save(r); setImportOpen(false); st.showToast(`Saved “${r.name}”`); }} />
     </>
+  );
+}
+
+// Full recipe view with servings scaling + unit conversion.
+function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery }: {
+  recipe: UserRecipe; onClose: () => void; onEdit: () => void; onDelete: () => void; onToday: () => void; onGrocery: () => void;
+}) {
+  const base = Math.max(1, recipe.servings ?? 1);
+  const [serv, setServ] = useState(base);
+  const [sys, setSys] = useState<UnitSystem>('original');
+  const factor = serv / base;
+  const ingredients = useMemo(() => transformIngredients(recipe.ingredients, factor, sys), [recipe.ingredients, factor, sys]);
+
+  return (
+    <Sheet visible onClose={onClose} title={recipe.name}>
+      {recipe.image ? <Image source={{ uri: recipe.image }} style={{ width: '100%', height: 190, marginBottom: 10 }} resizeMode="cover" /> : null}
+      {recipe.kcal != null ? <Text style={[s.mut, { marginBottom: 8 }]}>Per serving: {recipe.kcal} cal · P{recipe.p ?? 0} · C{recipe.c ?? 0} · F{recipe.f ?? 0}</Text> : null}
+
+      {/* scale + convert */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <Text style={[s.body, { fontWeight: '700' }]}>Servings</Text>
+        <Stepper value={serv} onChange={(n) => setServ(Math.max(1, n))} min={1} />
+      </View>
+      <Segmented value={sys} options={[['original', 'Original'], ['us', 'US'], ['metric', 'Metric']]} onChange={setSys} />
+
+      <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 14, marginBottom: 4 }}>INGREDIENTS{serv !== base ? ` · ${serv} servings` : ''}</Text>
+      {ingredients.map((x, j) => <Text key={j} style={s.body}>• {x}</Text>)}
+
+      {recipe.steps.length ? <>
+        <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 14, marginBottom: 4 }}>DIRECTIONS</Text>
+        {recipe.steps.map((x, j) => <Text key={j} style={[s.mut, { marginBottom: 4 }]}>{j + 1}. {x}</Text>)}
+      </> : null}
+
+      {recipe.source ? (
+        <Pressable onPress={() => Linking.openURL(recipe.source!)} style={{ marginTop: 12 }}>
+          <Text style={{ color: '#8ec5ff', fontFamily: F.bodyB, fontSize: 15 }}>▶ Watch the original video</Text>
+        </Pressable>
+      ) : null}
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+        {recipe.kcal != null ? <Btn title="＋ Today" kind="pink" small onPress={onToday} /> : null}
+        <Btn title="🛒 Grocery list" small onPress={onGrocery} />
+        <Btn title="Edit" small onPress={onEdit} />
+        <Btn title="Delete" kind="line" small onPress={onDelete} />
+      </View>
+      <Text style={[s.mut, { marginTop: 8 }]}>Scaling multiplies amounts; macros shown are per single serving. Conversions are approximate.</Text>
+    </Sheet>
   );
 }
 
@@ -306,10 +364,11 @@ function ImportSheet({ visible, initialUrl, autoPhoto, onClose, onSaved }: { vis
   );
 }
 
-function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean; initial: UserRecipe | null; onClose: () => void; onSave: (r: UserRecipe) => void }) {
+function RecipeEditor({ visible, initial, folders = [], onClose, onSave }: { visible: boolean; initial: UserRecipe | null; folders?: string[]; onClose: () => void; onSave: (r: UserRecipe) => void }) {
   const st = useStore();
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('');
+  const [folder, setFolder] = useState('');
   const [steps, setSteps] = useState('');
   const [servings, setServings] = useState(1);
   const [rows, setRows] = useState<Row[]>([]);
@@ -321,6 +380,7 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
   React.useEffect(() => {
     if (!visible) { setScan(false); return; }
     setName(initial?.name ?? ''); setEmoji(initial?.emoji ?? ''); setSteps((initial?.steps ?? []).join('\n'));
+    setFolder(initial?.folder ?? '');
     setServings(initial?.servings ?? 1);
     setRows((initial?.items ?? []).map((i) => ({ id: rid(), base: itemToBase(i), amount: i.amount, unit: i.unit })));
     setQ(''); setOnline([]); setErr('');
@@ -379,7 +439,8 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
       id: initial?.id ?? rid(), name: name.trim(), emoji: emoji.trim() || undefined,
       ingredients, steps: steps.split('\n').map((l) => l.trim()).filter(Boolean),
       kcal: rows.length ? per(total.cal) : initial?.kcal, p: rows.length ? per(total.p) : initial?.p, c: rows.length ? per(total.c) : initial?.c, f: rows.length ? per(total.f) : initial?.f,
-      servings, items,
+      servings, items, folder: folder.trim() || undefined,
+      image: initial?.image, source: initial?.source,
     });
   };
 
@@ -390,6 +451,13 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
       <Field value={name} onChangeText={setName} placeholder="e.g. Chicken burrito bowl" />
       <Label>Emoji (optional)</Label>
       <Field value={emoji} onChangeText={setEmoji} placeholder="🌯" maxLength={4} />
+      <Label hint="group recipes together">Folder (optional)</Label>
+      <Field value={folder} onChangeText={setFolder} placeholder="e.g. Dinner ideas" />
+      {folders.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+          {folders.map((f) => <Chip key={f} label={'📁 ' + f} on={folder === f} onPress={() => setFolder(folder === f ? '' : f)} />)}
+        </View>
+      ) : null}
 
       <Label hint="say, search or scan">Ingredients</Label>
       <View style={{ marginBottom: 8 }}>

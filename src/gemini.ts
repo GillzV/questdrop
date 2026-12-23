@@ -61,19 +61,8 @@ const RECIPE_SCHEMA = {
   required: ['name', 'servings', 'ingredients', 'steps', 'calories_per_serving', 'protein_g', 'carbs_g', 'fat_g', 'macros_were_stated', 'is_recipe'],
 };
 
-export async function extractRecipe(text: string, key: string, pref: ScanPref = 'balanced'): Promise<{ recipe: ExtractedRecipe } | { error: string }> {
-  if (!text.trim()) return { error: 'No text to read.' };
-  const prompt =
-    'The text below is a social-media caption/description for a cooking video. Extract the recipe. ' +
-    'Give the dish name, number of servings, an ingredients list with quantities (each as one string like "500 g ground beef"), ' +
-    'and clear numbered cooking steps. For nutrition, give PER-SERVING calories, protein, carbs and fat. ' +
-    'If the text explicitly states the macros/calories, use those exact numbers and set macros_were_stated true. ' +
-    'Otherwise estimate them from the ingredients and set macros_were_stated false. ' +
-    'If the text is not a food recipe, set is_recipe false. Text:\n\n' + text.slice(0, 6000);
-  const body = JSON.stringify({
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: RECIPE_SCHEMA, temperature: 0.3 },
-  });
+async function runRecipeGen(parts: any[], key: string, pref: ScanPref, noneMsg: string): Promise<{ recipe: ExtractedRecipe } | { error: string }> {
+  const body = JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: RECIPE_SCHEMA, temperature: 0.3 } });
   let lastErr = 'Couldn’t reach Gemini.';
   for (const model of modelsFor(pref)) {
     try {
@@ -86,7 +75,7 @@ export async function extractRecipe(text: string, key: string, pref: ScanPref = 
       const j = await r.json();
       const out: string = (j?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
       const x = JSON.parse(out);
-      if (!x?.is_recipe || !x?.name) return { error: 'No recipe found in that link’s caption. Paste the recipe text instead.' };
+      if (!x?.is_recipe || !x?.name) return { error: noneMsg };
       return {
         recipe: {
           name: String(x.name).slice(0, 80),
@@ -106,6 +95,32 @@ export async function extractRecipe(text: string, key: string, pref: ScanPref = 
     }
   }
   return { error: lastErr };
+}
+
+export async function extractRecipe(text: string, key: string, pref: ScanPref = 'balanced'): Promise<{ recipe: ExtractedRecipe } | { error: string }> {
+  if (!text.trim()) return { error: 'No text to read.' };
+  const prompt =
+    'The text below is a social-media caption/description for a cooking video. Extract the recipe. ' +
+    'Give the dish name, number of servings, an ingredients list with quantities (each as one string like "500 g ground beef"), ' +
+    'and clear numbered cooking steps. For nutrition, give PER-SERVING calories, protein, carbs and fat. ' +
+    'If the text explicitly states the macros/calories, use those exact numbers and set macros_were_stated true. ' +
+    'Otherwise estimate them from the ingredients and set macros_were_stated false. ' +
+    'If the text is not a food recipe, set is_recipe false. Text:\n\n' + text.slice(0, 6000);
+  return runRecipeGen([{ text: prompt }], key, pref, 'No recipe found in that link’s caption. Paste the recipe text instead.');
+}
+
+// Read a recipe from a PHOTO or SCREENSHOT (recipe card, handwritten note, screenshot of a post).
+export async function extractRecipeFromImage(dataUri: string, key: string, pref: ScanPref = 'balanced'): Promise<{ recipe: ExtractedRecipe } | { error: string }> {
+  const m = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
+  if (!m) return { error: 'Couldn’t read that image.' };
+  const [, mime, b64] = m;
+  const prompt =
+    'This image is a recipe — a screenshot of a post, a photo of a recipe card, or a handwritten note. ' +
+    'Read ALL the text in it and extract the recipe: dish name, number of servings, an ingredients list with quantities ' +
+    '(each as one string), and clear numbered cooking steps. For nutrition, give PER-SERVING calories, protein, carbs and fat. ' +
+    'If the image states the macros/calories, use those exact numbers and set macros_were_stated true; otherwise estimate and set false. ' +
+    'If the image is not a food recipe, set is_recipe false.';
+  return runRecipeGen([{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }], key, pref, 'Couldn’t find a recipe in that image — try a clearer, straight-on photo.');
 }
 
 export async function scanMeal(dataUri: string, key: string, pref: ScanPref = 'balanced'): Promise<{ items: ScannedItem[] } | { error: string }> {

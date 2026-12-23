@@ -5,7 +5,18 @@ import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } f
 import { C, F } from './theme';
 import { useStore, today } from './store';
 import { rid, searchFoods, lookupBarcode, fetchLinkText, FoodHit } from './api';
-import { extractRecipe } from './gemini';
+import { extractRecipe, extractRecipeFromImage } from './gemini';
+import { pickPhoto } from './photo';
+import { Checklist } from './types';
+
+// Build a grocery list (Checklist) from a recipe's ingredients and save it to the Lists hub.
+function addToGrocery(st: ReturnType<typeof useStore>, r: UserRecipe) {
+  const items = r.ingredients.map((t) => ({ id: rid(), text: t, done: false, by: st.uid!, doneAt: null, doneBy: null }));
+  if (!items.length) { st.showToast('No ingredients to add'); return; }
+  const list: Checklist = { id: rid(), title: `🛒 ${r.name}`, items, private: false, createdBy: st.uid!, created: Date.now() };
+  st.saveList(list);
+  st.showToast(`Grocery list made — ${items.length} items`);
+}
 import { FoodBase, scale, searchGeneric, unitsFor, defaultUnit, amountLabel } from './foods';
 import { Scanner } from './FoodScreen';
 import { FoodEntry, UserRecipe, RecipeItem } from './types';
@@ -133,9 +144,15 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
             <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>STEPS</Text>
             {r.steps.map((x, j) => <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {x}</Text>)}
           </> : null}
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-            {r.kcal != null ? <Btn title="＋ Add to today" kind="pink" small onPress={() => addToToday(st, r.name, { cal: r.kcal!, p: r.p ?? 0, c: r.c ?? 0, f: r.f ?? 0 })} style={{ flex: 1 }} /> : null}
-            <Btn title="Delete" kind="line" small onPress={() => remove(r.id)} style={{ flex: r.kcal != null ? 0.6 : 1 }} />
+          {r.source ? (
+            <Pressable onPress={() => Linking.openURL(r.source!)} style={{ marginTop: 10 }}>
+              <Text style={{ color: '#8ec5ff', fontFamily: F.bodyB, fontSize: 15 }}>▶ Watch the original video</Text>
+            </Pressable>
+          ) : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+            {r.kcal != null ? <Btn title="＋ Today" kind="pink" small onPress={() => addToToday(st, r.name, { cal: r.kcal!, p: r.p ?? 0, c: r.c ?? 0, f: r.f ?? 0 })} /> : null}
+            <Btn title="🛒 Grocery list" small onPress={() => addToGrocery(st, r)} />
+            <Btn title="Delete" kind="line" small onPress={() => remove(r.id)} />
           </View>
           </View>
         </View>
@@ -190,6 +207,20 @@ function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boole
     setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings, image: thumb, source: url.trim() || undefined });
   };
 
+  // Import from a photo or screenshot (recipe card, handwritten note, screenshot of a post).
+  const fromPhoto = async (camera: boolean) => {
+    if (!key) { setErr('Add your Gemini key in the Food tab (⚙︎ keys) to use AI recipe import.'); return; }
+    const uri = await pickPhoto(camera, 1280, 0.7);
+    if (!uri) return;
+    setBusy('parse'); setErr('');
+    const res = await extractRecipeFromImage(uri, key, st.profile?.geminiModel ?? 'balanced');
+    setBusy('');
+    if ('error' in res) { setErr(res.error); return; }
+    const r = res.recipe;
+    setEstimated(r.estimated);
+    setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings });
+  };
+
   return (
     <Sheet visible={visible} onClose={onClose} eyebrow="Import" title="Recipe from a video link" lead="Paste a TikTok/Reel/YouTube link — I’ll read the caption where the recipe usually is and build it. Many videos only have the recipe in the description.">
       <Label>Video link</Label>
@@ -203,6 +234,12 @@ function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boole
       {err ? <Text style={[s.mut, { color: C.bad, marginTop: 4 }]}>{err}</Text> : null}
       <Btn title={busy === 'parse' ? 'Reading recipe…' : '✨  Build recipe with AI'} kind="pink" onPress={parse} disabled={!!busy || !caption.trim()} style={{ marginTop: 10 }} />
 
+      <Label hint="AI reads the text in the image">Or import a photo / screenshot</Label>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Btn title="🖼  Screenshot" onPress={() => fromPhoto(false)} disabled={!!busy} style={{ flex: 1 }} />
+        <Btn title="📷  Photo" onPress={() => fromPhoto(true)} disabled={!!busy} style={{ flex: 1 }} />
+      </View>
+
       {preview ? (
         <View style={{ marginTop: 14, backgroundColor: C.nav, borderLeftWidth: 3, borderLeftColor: C.ok }}>
           {preview.image ? <Image source={{ uri: preview.image }} style={{ width: '100%', height: 170 }} resizeMode="cover" /> : null}
@@ -213,8 +250,13 @@ function ImportSheet({ visible, initialUrl, onClose, onSaved }: { visible: boole
           {preview.ingredients.map((x, j) => <Text key={j} style={s.body}>• {x}</Text>)}
           <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>STEPS</Text>
           {preview.steps.map((x, j) => <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {x}</Text>)}
+          {preview.source ? (
+            <Pressable onPress={() => Linking.openURL(preview.source!)} style={{ marginTop: 10 }}>
+              <Text style={{ color: '#8ec5ff', fontFamily: F.bodyB, fontSize: 15 }}>▶ Watch the original video</Text>
+            </Pressable>
+          ) : null}
           <Btn title="♥  Save to my recipes" kind="pink" onPress={() => onSaved(preview)} style={{ marginTop: 12 }} />
-          <Text style={[s.mut, { marginTop: 6 }]}>You can edit amounts, steps or macros afterward. {estimated ? 'Macros are an AI guess — adjust if you have the real numbers.' : ''}</Text>
+          <Text style={[s.mut, { marginTop: 6 }]}>Saved with the link so you can rewatch it. You can edit amounts, steps or macros afterward. {estimated ? 'Macros are an AI guess — adjust if you have the real numbers.' : ''}</Text>
           </View>
         </View>
       ) : null}

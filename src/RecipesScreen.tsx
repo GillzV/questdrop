@@ -3,7 +3,8 @@ import { Linking, Pressable, Text, View } from 'react-native';
 import { Btn, Card, Chip, Field, Label, Screen, Segmented, Sheet, Stepper, s } from './ui';
 import { C, F } from './theme';
 import { useStore, today } from './store';
-import { rid, searchFoods, lookupBarcode, FoodHit } from './api';
+import { rid, searchFoods, lookupBarcode, fetchLinkText, FoodHit } from './api';
+import { extractRecipe } from './gemini';
 import { FoodBase, scale, searchGeneric, unitsFor, defaultUnit, amountLabel } from './foods';
 import { Scanner } from './FoodScreen';
 import { FoodEntry, UserRecipe, RecipeItem } from './types';
@@ -99,9 +100,14 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
   };
   const remove = (id: string) => st.saveProfile({ myRecipes: recipes.filter((x) => x.id !== id) });
 
+  const [importOpen, setImportOpen] = useState(false);
+
   return (
     <>
-      <Btn title="＋  New recipe" kind="pink" onPress={() => { setEditing(null); setEditOpen(true); }} style={{ marginBottom: 10 }} />
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+        <Btn title="＋  New recipe" kind="pink" onPress={() => { setEditing(null); setEditOpen(true); }} style={{ flex: 1 }} />
+        <Btn title="🔗  Import link" onPress={() => setImportOpen(true)} style={{ flex: 1 }} />
+      </View>
       {!recipes.length ? (
         <Card><Text style={s.body}>No recipes yet. Tap “New recipe” to add your own with ingredients, steps and macros — then log it to your day in one tap.</Text></Card>
       ) : recipes.map((r) => (
@@ -126,7 +132,73 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
         </View>
       ))}
       <RecipeEditor visible={editOpen} initial={editing} onClose={() => setEditOpen(false)} onSave={(r) => { save(r); setEditOpen(false); st.showToast('Recipe saved'); }} />
+      <ImportSheet visible={importOpen} onClose={() => setImportOpen(false)} onSaved={(r) => { save(r); setImportOpen(false); st.showToast(`Saved “${r.name}”`); }} />
     </>
+  );
+}
+
+// Import a recipe from a video link (TikTok/IG/YouTube) — pulls the caption, AI structures it.
+function ImportSheet({ visible, onClose, onSaved }: { visible: boolean; onClose: () => void; onSaved: (r: UserRecipe) => void }) {
+  const st = useStore();
+  const [url, setUrl] = useState('');
+  const [caption, setCaption] = useState('');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [preview, setPreview] = useState<UserRecipe | null>(null);
+  const [estimated, setEstimated] = useState(false);
+
+  React.useEffect(() => { if (visible) { setUrl(''); setCaption(''); setErr(''); setPreview(null); setBusy(''); } }, [visible]);
+
+  const key = st.profile?.geminiKey || process.env.EXPO_PUBLIC_GEMINI_KEY;
+
+  const fetchCaption = async () => {
+    if (!url.trim()) return;
+    setBusy('fetch'); setErr('');
+    const r = await fetchLinkText(url.trim());
+    setBusy('');
+    if (r) setCaption((prev) => (prev ? prev + '\n' : '') + r.text);
+    else setErr('Couldn’t read that link automatically — open the post, copy its caption, and paste it below.');
+  };
+
+  const parse = async () => {
+    const text = caption.trim();
+    if (!text) { setErr('Fetch a link or paste the recipe caption first.'); return; }
+    if (!key) { setErr('Add your Gemini key in the Food tab (⚙︎ keys) to use AI recipe import.'); return; }
+    setBusy('parse'); setErr('');
+    const res = await extractRecipe(text, key, st.profile?.geminiModel ?? 'balanced');
+    setBusy('');
+    if ('error' in res) { setErr(res.error); return; }
+    const r = res.recipe;
+    setEstimated(r.estimated);
+    setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings });
+  };
+
+  return (
+    <Sheet visible={visible} onClose={onClose} eyebrow="Import" title="Recipe from a video link" lead="Paste a TikTok/Reel/YouTube link — I’ll read the caption where the recipe usually is and build it. Many videos only have the recipe in the description.">
+      <Label>Video link</Label>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flex: 1 }}><Field value={url} onChangeText={setUrl} placeholder="https://www.tiktok.com/…" autoCapitalize="none" /></View>
+        <Btn title={busy === 'fetch' ? '…' : 'Fetch'} kind="pink" small onPress={fetchCaption} disabled={!!busy || !url.trim()} />
+      </View>
+
+      <Label hint="auto-filled from the link, or paste it yourself">Recipe caption / text</Label>
+      <Field value={caption} onChangeText={setCaption} multiline placeholder={'Paste the video’s caption here if the link can’t be read…'} style={{ minHeight: 120 }} />
+      {err ? <Text style={[s.mut, { color: C.bad, marginTop: 4 }]}>{err}</Text> : null}
+      <Btn title={busy === 'parse' ? 'Reading recipe…' : '✨  Build recipe with AI'} kind="pink" onPress={parse} disabled={!!busy || !caption.trim()} style={{ marginTop: 10 }} />
+
+      {preview ? (
+        <View style={{ marginTop: 14, backgroundColor: C.nav, padding: 14, borderLeftWidth: 3, borderLeftColor: C.ok }}>
+          <Text style={{ color: C.ink, fontFamily: F.cond, fontSize: 22 }}>{preview.name}</Text>
+          <Text style={[s.mut, { marginTop: 2 }]}>Makes {preview.servings} · per serving: {preview.kcal} cal · P{preview.p} · C{preview.c} · F{preview.f} {estimated ? '(AI estimate)' : '(from the post)'}</Text>
+          <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>INGREDIENTS</Text>
+          {preview.ingredients.map((x, j) => <Text key={j} style={s.body}>• {x}</Text>)}
+          <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginTop: 10, marginBottom: 4 }}>STEPS</Text>
+          {preview.steps.map((x, j) => <Text key={j} style={[s.mut, { marginBottom: 3 }]}>{j + 1}. {x}</Text>)}
+          <Btn title="♥  Save to my recipes" kind="pink" onPress={() => onSaved(preview)} style={{ marginTop: 12 }} />
+          <Text style={[s.mut, { marginTop: 6 }]}>You can edit amounts, steps or macros afterward. {estimated ? 'Macros are an AI guess — adjust if you have the real numbers.' : ''}</Text>
+        </View>
+      ) : null}
+    </Sheet>
   );
 }
 
@@ -202,7 +274,7 @@ function RecipeEditor({ visible, initial, onClose, onSave }: { visible: boolean;
     onSave({
       id: initial?.id ?? rid(), name: name.trim(), emoji: emoji.trim() || undefined,
       ingredients, steps: steps.split('\n').map((l) => l.trim()).filter(Boolean),
-      kcal: rows.length ? per(total.cal) : undefined, p: rows.length ? per(total.p) : undefined, c: rows.length ? per(total.c) : undefined, f: rows.length ? per(total.f) : undefined,
+      kcal: rows.length ? per(total.cal) : initial?.kcal, p: rows.length ? per(total.p) : initial?.p, c: rows.length ? per(total.c) : initial?.c, f: rows.length ? per(total.f) : initial?.f,
       servings, items,
     });
   };

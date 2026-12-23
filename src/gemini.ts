@@ -39,6 +39,75 @@ function reason(status: number, body: string): string {
   return `Gemini error (${status}).`;
 }
 
+// ---- extract a structured recipe from caption/description text ----
+export type ExtractedRecipe = {
+  name: string; servings: number;
+  ingredients: string[]; steps: string[];
+  cal: number; p: number; c: number; f: number;
+  estimated: boolean; // true if macros were AI-guessed, false if the text stated them
+};
+
+const RECIPE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    name: { type: 'STRING' },
+    servings: { type: 'NUMBER' },
+    ingredients: { type: 'ARRAY', items: { type: 'STRING' } }, // each like "500 g ground beef"
+    steps: { type: 'ARRAY', items: { type: 'STRING' } },
+    calories_per_serving: { type: 'NUMBER' }, protein_g: { type: 'NUMBER' }, carbs_g: { type: 'NUMBER' }, fat_g: { type: 'NUMBER' },
+    macros_were_stated: { type: 'BOOLEAN' },
+    is_recipe: { type: 'BOOLEAN' },
+  },
+  required: ['name', 'servings', 'ingredients', 'steps', 'calories_per_serving', 'protein_g', 'carbs_g', 'fat_g', 'macros_were_stated', 'is_recipe'],
+};
+
+export async function extractRecipe(text: string, key: string, pref: ScanPref = 'balanced'): Promise<{ recipe: ExtractedRecipe } | { error: string }> {
+  if (!text.trim()) return { error: 'No text to read.' };
+  const prompt =
+    'The text below is a social-media caption/description for a cooking video. Extract the recipe. ' +
+    'Give the dish name, number of servings, an ingredients list with quantities (each as one string like "500 g ground beef"), ' +
+    'and clear numbered cooking steps. For nutrition, give PER-SERVING calories, protein, carbs and fat. ' +
+    'If the text explicitly states the macros/calories, use those exact numbers and set macros_were_stated true. ' +
+    'Otherwise estimate them from the ingredients and set macros_were_stated false. ' +
+    'If the text is not a food recipe, set is_recipe false. Text:\n\n' + text.slice(0, 6000);
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: RECIPE_SCHEMA, temperature: 0.3 },
+  });
+  let lastErr = 'Couldn’t reach Gemini.';
+  for (const model of modelsFor(pref)) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 45000);
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+      if (r.status === 404) continue;
+      if (!r.ok) { lastErr = reason(r.status, await r.text().catch(() => '')); if (r.status === 429 || r.status === 400 || r.status === 403) return { error: lastErr }; continue; }
+      const j = await r.json();
+      const out: string = (j?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
+      const x = JSON.parse(out);
+      if (!x?.is_recipe || !x?.name) return { error: 'No recipe found in that link’s caption. Paste the recipe text instead.' };
+      return {
+        recipe: {
+          name: String(x.name).slice(0, 80),
+          servings: Math.max(1, Math.round(Number(x.servings) || 1)),
+          ingredients: (Array.isArray(x.ingredients) ? x.ingredients : []).map((s: any) => String(s)).filter(Boolean),
+          steps: (Array.isArray(x.steps) ? x.steps : []).map((s: any) => String(s)).filter(Boolean),
+          cal: Math.max(0, Math.round(Number(x.calories_per_serving) || 0)),
+          p: Math.max(0, Math.round(Number(x.protein_g) || 0)),
+          c: Math.max(0, Math.round(Number(x.carbs_g) || 0)),
+          f: Math.max(0, Math.round(Number(x.fat_g) || 0)),
+          estimated: !x.macros_were_stated,
+        },
+      };
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return { error: 'Timed out — check your connection and try again.' };
+      lastErr = 'Network or response error reading Gemini.';
+    }
+  }
+  return { error: lastErr };
+}
+
 export async function scanMeal(dataUri: string, key: string, pref: ScanPref = 'balanced'): Promise<{ items: ScannedItem[] } | { error: string }> {
   const m = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
   if (!m) return { error: 'Couldn’t read that photo.' };

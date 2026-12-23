@@ -268,6 +268,27 @@ function toBase(p: any, barcode: string | null): FoodHit | null {
 }
 
 /** Looks a barcode up in the free Open Food Facts database. */
+// Pull the caption/description text from a recipe-video link (TikTok, IG, YouTube, etc.).
+// The app can't watch the video — this reads the post's text, where creators put the recipe.
+export async function fetchLinkText(url: string): Promise<{ text: string; source: string } | null> {
+  const tryJson = async (u: string) => {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 12000);
+      const r = await fetch(u, { headers: { Accept: 'application/json' }, signal: ctrl.signal }).finally(() => clearTimeout(t));
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+  };
+  if (/tiktok\.com/i.test(url)) {
+    const j = await tryJson(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`);
+    if (j && (j.title || j.author_name)) return { text: [j.title, j.author_name && `by ${j.author_name}`].filter(Boolean).join('\n'), source: 'TikTok' };
+  }
+  const n = await tryJson(`https://noembed.com/embed?url=${encodeURIComponent(url)}`);
+  if (n && !n.error && (n.title || n.description)) return { text: [n.title, n.description, n.author_name].filter(Boolean).join('\n'), source: n.provider_name || 'link' };
+  return null;
+}
+
 export async function lookupBarcode(code: string): Promise<FoodHit | null> {
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_quantity`, { headers: { 'User-Agent': 'QuestDrop/1.3 (Android app)' } });
   const j = await r.json();

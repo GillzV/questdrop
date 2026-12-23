@@ -64,14 +64,22 @@ const RECIPE_SCHEMA = {
 async function runRecipeGen(parts: any[], key: string, pref: ScanPref, noneMsg: string): Promise<{ recipe: ExtractedRecipe } | { error: string }> {
   const body = JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: RECIPE_SCHEMA, temperature: 0.3 } });
   let lastErr = 'Couldn’t reach Gemini.';
+  const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
   for (const model of modelsFor(pref)) {
+    for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 45000);
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal }).finally(() => clearTimeout(timer));
-      if (r.status === 404) continue;
-      if (!r.ok) { lastErr = reason(r.status, await r.text().catch(() => '')); if (r.status === 429 || r.status === 400 || r.status === 403) return { error: lastErr }; continue; }
+      if (r.status === 404) break;
+      if (!r.ok) {
+        lastErr = reason(r.status, await r.text().catch(() => ''));
+        if (r.status === 429 || r.status === 400 || r.status === 403) return { error: lastErr };
+        // 500/503 = Gemini briefly overloaded — wait and retry the same model
+        if ((r.status === 503 || r.status === 500) && attempt < 2) { await sleep(800 * (attempt + 1)); continue; }
+        break;
+      }
       const j = await r.json();
       const out: string = (j?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
       const x = JSON.parse(out);
@@ -92,6 +100,9 @@ async function runRecipeGen(parts: any[], key: string, pref: ScanPref, noneMsg: 
     } catch (e: any) {
       if (e?.name === 'AbortError') return { error: 'Timed out — check your connection and try again.' };
       lastErr = 'Network or response error reading Gemini.';
+      if (attempt < 2) { await sleep(500); continue; }
+      break;
+    }
     }
   }
   return { error: lastErr };

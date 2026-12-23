@@ -72,6 +72,8 @@ export function Sheet({ visible, onClose, eyebrow, title, lead, children, locked
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      {/* Toast also rendered here so confirmations show ABOVE the open sheet, not behind it */}
+      <Toast />
     </Modal>
   );
 }

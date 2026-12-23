@@ -354,17 +354,27 @@ function ImportSheet({ visible, initialUrl, autoPhoto, onClose, onSaved }: { vis
     else if (autoPhoto) fromPhoto(false);
   }, [visible, initialUrl]);
 
-  const parse = async () => {
+  // Build the recipe with AI in the BACKGROUND: close the sheet right away so the user can
+  // browse the app, then save it to My Recipes and toast when it's ready.
+  const buildInBackground = (input: string, isImage: boolean, img?: string, srcUrl?: string) => {
+    const model = st.profile?.geminiModel ?? 'balanced';
+    onClose();
+    st.showToast('Building recipe… I’ll save it when it’s ready');
+    (async () => {
+      const res = isImage
+        ? await extractRecipeFromImage(input, key!, model)
+        : await extractRecipe(input, key!, model);
+      if ('error' in res) { st.showToast(res.error); return; }
+      const r = res.recipe;
+      onSaved({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings, image: img, source: srcUrl });
+    })();
+  };
+
+  const parse = () => {
     const text = caption.trim();
     if (!text) { setErr('Fetch a link or paste the recipe caption first.'); return; }
     if (!key) { setErr('Add your Gemini key in the Food tab (⚙︎ keys) to use AI recipe import.'); return; }
-    setBusy('parse'); setErr('');
-    const res = await extractRecipe(text, key, st.profile?.geminiModel ?? 'balanced');
-    setBusy('');
-    if ('error' in res) { setErr(res.error); return; }
-    const r = res.recipe;
-    setEstimated(r.estimated);
-    setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings, image: thumb, source: url.trim() || undefined });
+    buildInBackground(text, false, thumb, url.trim() || undefined);
   };
 
   // Import from a photo or screenshot (recipe card, handwritten note, screenshot of a post).
@@ -372,13 +382,7 @@ function ImportSheet({ visible, initialUrl, autoPhoto, onClose, onSaved }: { vis
     if (!key) { setErr('Add your Gemini key in the Food tab (⚙︎ keys) to use AI recipe import.'); return; }
     const uri = await pickPhoto(camera, 1280, 0.7);
     if (!uri) return;
-    setBusy('parse'); setErr('');
-    const res = await extractRecipeFromImage(uri, key, st.profile?.geminiModel ?? 'balanced');
-    setBusy('');
-    if ('error' in res) { setErr(res.error); return; }
-    const r = res.recipe;
-    setEstimated(r.estimated);
-    setPreview({ id: rid(), name: r.name, ingredients: r.ingredients, steps: r.steps, kcal: r.cal, p: r.p, c: r.c, f: r.f, servings: r.servings });
+    buildInBackground(uri, true);
   };
 
   return (

@@ -271,12 +271,41 @@ function toBase(p: any, barcode: string | null): FoodHit | null {
 /** Looks a barcode up in the free Open Food Facts database. */
 // Pull the caption/description text from a recipe-video link (TikTok, IG, YouTube, etc.).
 // The app can't watch the video — this reads the post's text, where creators put the recipe.
+const BROWSER_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+const decodeHtml = (s: string) => s
+  .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(+d))
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+  .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+
 export async function fetchLinkText(url: string): Promise<{ text: string; source: string; thumbnail?: string } | null> {
+  // 1) Read the page HTML and pull Open Graph tags — the caption lives in og:description.
+  //    Following the redirect also resolves short links (tiktok.com/t/…, vm.tiktok.com).
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 15000);
+    const r = await fetch(url, { headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html' }, redirect: 'follow', signal: ctrl.signal }).finally(() => clearTimeout(t));
+    if (r.ok) {
+      const html = await r.text();
+      const meta = (prop: string): string | undefined => {
+        const a = html.match(new RegExp('<meta[^>]+(?:property|name)=["\']' + prop + '["\'][^>]+content=["\']([^"\']*)["\']', 'i'));
+        const b = a || html.match(new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:property|name)=["\']' + prop + '["\']', 'i'));
+        return b ? decodeHtml(b[1]) : undefined;
+      };
+      const desc = meta('og:description');
+      const title = meta('og:title');
+      const image = meta('og:image');
+      if (desc && desc.trim().length > 15) {
+        return { text: [title, desc].filter(Boolean).join('\n'), source: 'link', thumbnail: image };
+      }
+    }
+  } catch { /* fall through to oembed */ }
+
+  // 2) Fallback: oEmbed / noEmbed JSON.
   const tryJson = async (u: string) => {
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 12000);
-      const r = await fetch(u, { headers: { Accept: 'application/json' }, signal: ctrl.signal }).finally(() => clearTimeout(t));
+      const r = await fetch(u, { headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' }, signal: ctrl.signal }).finally(() => clearTimeout(t));
       if (!r.ok) return null;
       return await r.json();
     } catch { return null; }

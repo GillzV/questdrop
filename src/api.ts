@@ -277,7 +277,25 @@ const decodeHtml = (s: string) => s
   .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
   .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
 
+// Our Cloudflare Worker that fetches links server-side (gets past TikTok/IG bot-blocking
+// of direct phone requests). Returns { ok, text, image, title, source }.
+const RECIPE_WORKER = 'https://qd-recipe-fetch.questdrop.workers.dev';
+
 export async function fetchLinkText(url: string): Promise<{ text: string; source: string; thumbnail?: string } | null> {
+  // 0) Server-side fetch via our Worker — resolves short links and reads the caption/recipe
+  //    from a real server, which TikTok/IG allow where they block a direct request from the app.
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 20000);
+    const r = await fetch(`${RECIPE_WORKER}/?url=${encodeURIComponent(url)}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+    if (r.ok) {
+      const j: any = await r.json();
+      if (j && j.ok && j.text && String(j.text).trim().length > 15) {
+        return { text: String(j.text), source: j.source || 'link', thumbnail: j.image || undefined };
+      }
+    }
+  } catch { /* fall through to on-device methods below */ }
+
   // 1) Read the page HTML and pull Open Graph tags — the caption lives in og:description.
   //    Following the redirect also resolves short links (tiktok.com/t/…, vm.tiktok.com).
   try {

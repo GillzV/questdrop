@@ -125,6 +125,7 @@ export type UserRecipe = {
   steps: string[];
   kcal?: number; p?: number; c?: number; f?: number;
   servings?: number;
+  totalGrams?: number; // optional: total cooked weight, so you can log by grams eaten instead of by serving
   items?: RecipeItem[]; // structured ingredients (for macro auto-calc + editing)
   image?: string; // thumbnail URL (from an imported video link)
   source?: string; // original link it was imported from

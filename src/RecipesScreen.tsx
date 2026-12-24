@@ -102,7 +102,7 @@ function SharedRecipes({ st }: { st: ReturnType<typeof useStore> }) {
           recipe={live}
           sharedBy={nameOf(live.by)}
           onClose={() => setDetail(null)}
-          onToday={() => addToToday(st, live.name, { cal: live.kcal!, p: live.p ?? 0, c: live.c ?? 0, f: live.f ?? 0 })}
+          onToday={(m, label) => addToToday(st, label, m)}
           onGrocery={() => addToGrocery(st, live)}
           onSaveToMine={() => { saveToMine(live); }}
           onUnshare={live.by === st.uid ? () => { st.unshareRecipe(live.id); setDetail(null); } : undefined}
@@ -235,7 +235,7 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
           onClose={() => setDetail(null)}
           onEdit={() => { setEditing(live); setEditOpen(true); setDetail(null); }}
           onDelete={() => { remove(live.id); setDetail(null); }}
-          onToday={() => addToToday(st, live.name, { cal: live.kcal!, p: live.p ?? 0, c: live.c ?? 0, f: live.f ?? 0 })}
+          onToday={(m, label) => addToToday(st, label, m)}
           onGrocery={() => addToGrocery(st, live)}
           onShare={() => { if ((st.groupRecipes as any)[live.id]) { st.showToast('Already shared'); } else { st.shareRecipe(live); st.showToast('Shared with your group'); } }}
         />
@@ -249,7 +249,7 @@ function MyRecipes({ st, recipes }: { st: ReturnType<typeof useStore>; recipes: 
 
 // Full recipe view with servings scaling + unit conversion.
 function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery, onShare, shared, onUnshare, onSaveToMine, sharedBy }: {
-  recipe: UserRecipe; onClose: () => void; onEdit?: () => void; onDelete?: () => void; onToday: () => void; onGrocery: () => void;
+  recipe: UserRecipe; onClose: () => void; onEdit?: () => void; onDelete?: () => void; onToday: (m: { cal: number; p: number; c: number; f: number }, label: string) => void; onGrocery: () => void;
   onShare?: () => void; shared?: boolean; onUnshare?: () => void; onSaveToMine?: () => void; sharedBy?: string;
 }) {
   const base = Math.max(1, recipe.servings ?? 1);
@@ -257,6 +257,17 @@ function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery, o
   const [sys, setSys] = useState<UnitSystem>('original');
   const factor = serv / base;
   const ingredients = useMemo(() => transformIngredients(recipe.ingredients, factor, sys), [recipe.ingredients, factor, sys]);
+
+  // Logging by weight: total macros ÷ total weight × grams eaten.
+  const whole = { cal: (recipe.kcal ?? 0) * base, p: (recipe.p ?? 0) * base, c: (recipe.c ?? 0) * base, f: (recipe.f ?? 0) * base };
+  const [grams, setGrams] = useState('');
+  const g = Math.max(0, parseFloat(grams.replace(',', '.')) || 0);
+  const byWeight = recipe.totalGrams && recipe.totalGrams > 0 ? {
+    cal: Math.round((whole.cal * g) / recipe.totalGrams),
+    p: Math.round((whole.p * g) / recipe.totalGrams),
+    c: Math.round((whole.c * g) / recipe.totalGrams),
+    f: Math.round((whole.f * g) / recipe.totalGrams),
+  } : null;
 
   return (
     <Sheet visible onClose={onClose} title={recipe.name}>
@@ -285,8 +296,25 @@ function RecipeDetail({ recipe, onClose, onEdit, onDelete, onToday, onGrocery, o
         </Pressable>
       ) : null}
 
+      {recipe.kcal != null && recipe.totalGrams ? (
+        <View style={{ backgroundColor: C.nav, padding: 12, marginTop: 14 }}>
+          <Text style={{ color: C.ink, fontFamily: F.condB, fontSize: 13, letterSpacing: 1, marginBottom: 6 }}>LOG BY WEIGHT</Text>
+          <Text style={[s.mut, { marginBottom: 8 }]}>Whole recipe is {recipe.totalGrams} g · {Math.round(whole.cal)} cal · P{Math.round(whole.p)} · C{Math.round(whole.c)} · F{Math.round(whole.f)}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1 }}><Field value={grams} onChangeText={setGrams} keyboardType="numeric" placeholder="grams eaten, e.g. 400" /></View>
+            <Text style={s.body}>g</Text>
+          </View>
+          {byWeight && g > 0 ? (
+            <>
+              <Text style={[s.body, { marginTop: 8 }]}>{byWeight.cal} cal · <Text style={{ color: C.ok, fontWeight: '700' }}>P{byWeight.p}</Text> · <Text style={{ color: C.warn, fontWeight: '700' }}>C{byWeight.c}</Text> · <Text style={{ color: '#8ec5ff', fontWeight: '700' }}>F{byWeight.f}</Text></Text>
+              <Btn title={`＋ Add ${g}g to today`} kind="pink" small onPress={() => onToday(byWeight, `${recipe.name} (${g}g)`)} style={{ marginTop: 8 }} />
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
-        {recipe.kcal != null ? <Btn title="＋ Today" kind="pink" small onPress={onToday} /> : null}
+        {recipe.kcal != null ? <Btn title="＋ Today (1 serving)" kind="pink" small onPress={() => onToday({ cal: recipe.kcal!, p: recipe.p ?? 0, c: recipe.c ?? 0, f: recipe.f ?? 0 }, recipe.name)} /> : null}
         <Btn title="🛒 Grocery list" small onPress={onGrocery} />
         {onSaveToMine ? <Btn title="♥ Save to mine" kind="pink" small onPress={onSaveToMine} /> : null}
         {onShare ? <Btn title={shared ? '👥 Shared ✓' : '👥 Share to group'} small onPress={onShare} /> : null}
@@ -450,6 +478,7 @@ function RecipeEditor({ visible, initial, folders = [], onClose, onSave }: { vis
   const [folder, setFolder] = useState('');
   const [steps, setSteps] = useState('');
   const [servings, setServings] = useState(1);
+  const [totalGrams, setTotalGrams] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [q, setQ] = useState('');
   const [online, setOnline] = useState<FoodHit[]>([]);
@@ -461,6 +490,7 @@ function RecipeEditor({ visible, initial, folders = [], onClose, onSave }: { vis
     setName(initial?.name ?? ''); setEmoji(initial?.emoji ?? ''); setSteps((initial?.steps ?? []).join('\n'));
     setFolder(initial?.folder ?? '');
     setServings(initial?.servings ?? 1);
+    setTotalGrams(initial?.totalGrams ? String(initial.totalGrams) : '');
     setRows((initial?.items ?? []).map((i) => ({ id: rid(), base: itemToBase(i), amount: i.amount, unit: i.unit })));
     setQ(''); setOnline([]); setErr('');
   }, [visible, initial]);
@@ -519,6 +549,7 @@ function RecipeEditor({ visible, initial, folders = [], onClose, onSave }: { vis
       ingredients, steps: steps.split('\n').map((l) => l.trim()).filter(Boolean),
       kcal: rows.length ? per(total.cal) : initial?.kcal, p: rows.length ? per(total.p) : initial?.p, c: rows.length ? per(total.c) : initial?.c, f: rows.length ? per(total.f) : initial?.f,
       servings, items, folder: folder.trim() || undefined,
+      totalGrams: totalGrams.trim() ? Math.round(parseFloat(totalGrams.replace(',', '.'))) || undefined : undefined,
       image: initial?.image, source: initial?.source,
     });
   };
@@ -581,6 +612,8 @@ function RecipeEditor({ visible, initial, folders = [], onClose, onSave }: { vis
         <Text style={[s.body, { flex: 1, fontWeight: '700' }]}>Servings this makes</Text>
         <Stepper value={servings} onChange={setServings} min={1} />
       </View>
+      <Label hint="optional — log by grams eaten instead of by serving (great for banana bread, casseroles, anything by the slice)">Total cooked weight (g)</Label>
+      <Field value={totalGrams} onChangeText={setTotalGrams} keyboardType="numeric" placeholder="weigh the whole thing — e.g. 850" />
       {rows.length ? (
         <Card style={{ borderLeftColor: C.ok, marginTop: 10 }}>
           <Text style={s.sec}>PER SERVING (AUTO)</Text>
